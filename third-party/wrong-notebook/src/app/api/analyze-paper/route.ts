@@ -12,15 +12,15 @@ import { pickPaperResult } from "@/lib/ai/paper-rules.mjs";
 const logger = createLogger('api:analyze-paper');
 
 /**
- * 拍整张卷子 —— 单页识别。
+ * 拍整张卷子 —— 单页识别（批次436：先批卷，再收错题）。
  * ============================================================
- * 用户诉求（原话）：「错题本这里应该增加一个拍卷子功能，自动将卷子中的错题和空白题都归入
- * 错题本，但是错题和空白题目不直接批改答案，避免学生利用这个功能抄作业」。
+ * 用户新口径：「错题应该也可以生成视频讲解……也应该先批卷，展示批改结果（包括正确的、错误的）」。
  *
- * ★★★ 这个接口**永远不返回答案**，三层保证：
- *   ① 提示词要求模型不许写答案、错因只能从 7 个枚举词选（prompts.ts）；
- *   ② provider 里 `buildPaperResult()` 白名单重建（paper-rules.mjs）；
- *   ③ 这里再 `pickPaperResult()` 拼一遍 —— 只搬 PAPER_ITEM_FIELDS 里的键。
+ * ★★★ 答案边界三层保证：
+ *   ① 提示词要求判对题与 grading 区不写答案、错因只能从 7 个枚举词选（prompts.ts）；
+ *   ② provider 里 `buildPaperResult()` 白名单重建（paper-rules.mjs）——
+ *      判对题直接丢弃，只有错题/空题的 items 带 correctAnswer/analysis；
+ *   ③ 这里再 `pickPaperResult()` 拼一遍 —— grading 与 items 各按白名单搬键。
  *   注意 ③ 只搬键、**不重新判定**（重新判会因缺 teacherMark/modelVerdict 把题全误杀）。
  *
  * ★ 一页一次请求，由前端串行调用：整卷 6 页一次请求的话，6 张图 + 长提示词的

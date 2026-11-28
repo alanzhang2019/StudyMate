@@ -12,6 +12,17 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { frontendLogger } from "@/lib/frontend-logger";
 
 /** 一页的识别结果（与后端 PaperScanResult 同构，只保留前端用得到的部分） */
+/** 整页批改结果的一行（服务端保证这里没有答案字段） */
+type PaperGrade = {
+    no: string;
+    section: string;
+    questionText: string;
+    studentAnswer: string;
+    status: "right" | "wrong" | "blank";
+    evidence: "teacher" | "blank" | "model";
+    pageNo: number;
+};
+
 type PaperItem = {
     no: string;
     section: string;
@@ -23,6 +34,8 @@ type PaperItem = {
     errorTag: string;
     knowledgePoints: string[];
     pageNo: number;
+    correctAnswer?: string;
+    analysis?: string;
 };
 
 type PageResult = {
@@ -31,8 +44,9 @@ type PageResult = {
     gradeSemester?: string;
     paperLevel?: string;
     pageNo: number;
+    grading?: PaperGrade[];
     items: PaperItem[];
-    stats: { total: number; wrong: number; blank: number; skipped: number };
+    stats: { total: number; right?: number; wrong: number; blank: number; skipped: number };
     empty?: boolean;
 };
 
@@ -41,17 +55,17 @@ type Pick = PaperItem & { key: string; checked: boolean };
 const MAX_PAGES = 6;
 
 /**
- * 拍整张卷子收错题（批次 WNPAPER）
+ * 拍整张卷子（批次436：先批卷，再收错题）
  * ============================================================
- * 用户诉求（原话）：「错题本这里应该增加一个拍卷子功能，自动将卷子中的错题和空白题都归入
- * 错题本，但是错题和空白题目不直接批改答案，避免学生利用这个功能抄作业」。
+ * 用户新口径：「错题应该也可以生成视频讲解……也应该先批卷，展示批改结果（包括正确的、错误的）」。
  *
- * ★★★ 这一页从头到尾**不显示任何答案**，也不该显示：
- *   学生拿它来抄作业的成本必须比自己做题高。所以校对的粒度是"哪几道题要收"，
- *   不是"这道题该怎么做"。入库后详情页同样不给答案（见 error-items/[id]）。
+ * ★★★ 批改结果（grading）与收录清单（items）是两块：
+ *   · grading 含整页每一道题的对/错/空，但**没有答案** —— 判对题只到这里为止；
+ *   · items 只有错题/空题，带参考答案+解析，收进错题本后可看视频讲解。
+ *   学生能看到自己哪些做对、哪些做错，但不能靠拍一张全对的卷子抄答案。
  *
  * ★ 为什么一页一次请求：6 张图 + 长提示词一次发出去，上游又慢又容易被截断；
- *   分页请求还能让用户在"第 2 页"就看到前面已经找到几道题。
+ *   分页请求还能让用户在"第 2 页"就看到前面已经批好几道题。
  *
  * ★ 为什么先识别、再统一入库：识别失败/拍糊的页要能当场重拍；
  *   而"入库"是一次事务（卷子 + 页图 + N 条错题），不能一半在库里一半在内存里。
@@ -155,7 +169,7 @@ export default function PaperScanPage() {
                 setMsg(
                     (t.paper?.pageFailed || "第 {n} 页没识别成功，可以先跳过它").replace("{n}", String(i + 1))
                 );
-                results.push({ pageNo: i + 1, items: [], stats: { total: 0, wrong: 0, blank: 0, skipped: 0 }, empty: true });
+                results.push({ pageNo: i + 1, grading: [], items: [], stats: { total: 0, right: 0, wrong: 0, blank: 0, skipped: 0 }, empty: true });
             }
         }
 
@@ -213,6 +227,8 @@ export default function PaperScanPage() {
                         errorTag: p.errorTag,
                         knowledgePoints: p.knowledgePoints,
                         pageNo: p.pageNo,
+                        correctAnswer: p.correctAnswer || "",
+                        analysis: p.analysis || "",
                     })),
                 },
                 { timeout: 120000 }
@@ -234,6 +250,12 @@ export default function PaperScanPage() {
 
     const checkedCount = picks.filter((p) => p.checked).length;
     const totalFound = picks.length;
+    // 批改结果是**整页所有题**（含做对的），收录清单只挑错题/空题
+    const allGrades = pageResults.flatMap((r) => r.grading || []);
+    const gradeTotal = pageResults.reduce((n, r) => n + (Number(r.stats?.total) || 0), 0) || allGrades.length;
+    const gradeRight = pageResults.reduce((n, r) => n + (Number(r.stats?.right) || 0), 0) || allGrades.filter((g) => g.status === 'right').length;
+    const gradeWrong = pageResults.reduce((n, r) => n + (Number(r.stats?.wrong) || 0), 0) || allGrades.filter((g) => g.status === 'wrong').length;
+    const gradeBlank = pageResults.reduce((n, r) => n + (Number(r.stats?.blank) || 0), 0) || allGrades.filter((g) => g.status === 'blank').length;
 
     return (
         <main className="min-h-screen bg-background pb-28">
@@ -247,12 +269,12 @@ export default function PaperScanPage() {
                     <h1 className="text-xl font-bold">{t.paper?.title || "拍整张卷子"}</h1>
                 </div>
 
-                {/* ★ 把"不给答案"明说。学生知道这一点才不会有"怎么没有答案"的预期落差，
-                    家长/老师也知道这条链路的定位是收题，不是讲题。 */}
+                {/* ★ 批次436：先批卷再收错题。边界要明说：判对题只给对错，不配答案；
+                    错题才有参考答案和视频讲解。 */}
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-                    <b>{t.paper?.noticeBold || "这个入口只收题，不给答案。"}</b>
+                    <b>{t.paper?.noticeBold || "先批卷，再把错题收进错题本。"}</b>
                     {t.paper?.notice ||
-                        "拍完整张卷子，自动把「做错的」和「空着的」挑出来存进错题本。答案和解析不会显示——错题要自己再做一遍才有用。"}
+                        "拍完整张卷子，先看到每道题的对错（包括做对的），再把「做错的」和「空着的」收进错题本。只有错题配参考答案和视频讲解。"}
                 </div>
 
                 {phase === "pick" && (
@@ -306,7 +328,57 @@ export default function PaperScanPage() {
                             <div className="rounded-lg border p-3 text-sm text-muted-foreground">{msg}</div>
                         )}
 
+                        {/* ★ 批次436：先展示整页批改结果（判对的题也在这里看见），再让学生挑错题 */}
+                        {allGrades.length > 0 && (
+                            <section data-paper-grade="1" className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <h2 className="font-semibold">{t.paper?.gradeTitle || "批改结果"}</h2>
+                                    <span className="text-xs text-muted-foreground">
+                                        {(t.paper?.gradeSummary || "共 {n} 题 · 对 {r} · 错 {w} · 空 {b}")
+                                            .replace("{n}", String(gradeTotal))
+                                            .replace("{r}", String(gradeRight))
+                                            .replace("{w}", String(gradeWrong))
+                                            .replace("{b}", String(gradeBlank))}
+                                    </span>
+                                </div>
+                                <div className="max-h-72 space-y-1 overflow-y-auto">
+                                    {allGrades.map((g, i) => (
+                                        <div key={`grade-${g.pageNo}-${g.no}-${i}`} className="flex items-start gap-2 rounded bg-background px-2 py-1.5 text-sm">
+                                            <span className="shrink-0 text-xs text-muted-foreground">P{g.pageNo}·{g.no}</span>
+                                            <span className={`shrink-0 rounded px-1.5 text-xs font-semibold ${
+                                                g.status === 'right'
+                                                    ? 'bg-green-100 text-green-700'
+                                                    : g.status === 'blank'
+                                                        ? 'bg-slate-200 text-slate-800'
+                                                        : 'bg-red-100 text-red-700'
+                                            }`}>
+                                                {g.status === 'right'
+                                                    ? (t.paper?.gradeRight || "答对了")
+                                                    : g.status === 'blank'
+                                                        ? (t.paper?.badgeBlank || "空白题")
+                                                        : (t.paper?.gradeWrong || "做错了")}
+                                            </span>
+                                            {g.evidence === 'model' && (
+                                                <span className="shrink-0 text-xs text-amber-700">{t.paper?.badgeModel || "AI 判断，可能有误"}</span>
+                                            )}
+                                            {g.evidence === 'teacher' && (
+                                                <span className="shrink-0 text-xs text-muted-foreground">{t.paper?.badgeTeacherMark || "老师批的"}</span>
+                                            )}
+                                            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={g.questionText}>
+                                                {g.questionText || (t.paper?.noStem || "（题干未识别）")}
+                                            </span>
+                                            <span className="shrink-0 text-xs text-foreground">
+                                                {g.studentAnswer ? g.studentAnswer : (t.paper?.blankAnswer || "（没写）")}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )}
+
                         <div className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">
+                                {(t.paper?.found || "找到 {n} 道要收的题").replace("{n}", String(totalFound))}
                             <span className="text-muted-foreground">
                                 {(t.paper?.found || "找到 {n} 道要收的题").replace("{n}", String(totalFound))}
                                 {pageResults.some((r) => r.empty) && (
@@ -372,6 +444,17 @@ export default function PaperScanPage() {
                                             <div className="text-xs text-muted-foreground">
                                                 {t.paper?.studentAnswer || "学生写的"}：{p.studentAnswer ? <span className="font-medium text-foreground">{p.studentAnswer}</span> : <i>{t.paper?.blankAnswer || "（没写）"}</i>}
                                             </div>
+                                            {/* ★ 批次436：错题才有参考答案/解析；它们会一并入库，详情页可看、可生成视频讲解 */}
+                                            {p.correctAnswer && (
+                                                <div className="text-xs text-green-700">
+                                                    {t.paper?.referenceAnswer || "参考答案"}：{p.correctAnswer}
+                                                </div>
+                                            )}
+                                            {p.analysis && (
+                                                <div className="text-xs text-muted-foreground">
+                                                    {t.paper?.analysisLabel || "解析"}：{p.analysis}
+                                                </div>
+                                            )}
                                             {p.knowledgePoints.length > 0 && (
                                                 <div className="flex flex-wrap gap-1">
                                                     {p.knowledgePoints.map((k, i) => (

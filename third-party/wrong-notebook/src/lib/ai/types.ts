@@ -33,10 +33,19 @@ export interface GeogebraAnalysisResult {
 export type PaperEvidence = 'teacher' | 'blank' | 'model';
 
 /**
- * 一张卷子里"要被收录的一道题"。
- * ★★★ 这个类型里**没有** answer / correctAnswer / analysis 字段，而且永远不会加 ——
- *   拍卷子这条链路的产品红线是"不给答案，防抄作业"。要加字段先想清楚这一条。
+ * 整页批改结果的一行。★ 结构上就没有答案字段 —— 判对题的答案不许从这里出去。
+ * 批次436 用户拍板：先批卷给对错，错题才进错题本并开放答案/视频讲解。
  */
+export interface PaperGrade {
+    no: string;
+    section: string;
+    questionText: string;
+    studentAnswer: string;
+    status: 'right' | 'wrong' | 'blank';
+    evidence: PaperEvidence;
+    pageNo: number;
+}
+
 export interface PaperItem {
     no: string;
     section: string;
@@ -50,6 +59,9 @@ export interface PaperItem {
     knowledgePoints: string[];
     /** 来自第几页（1 起） */
     pageNo: number;
+    /** 批次436：只有错题/空题才有参考答案与解析，用于详情页视频讲解 */
+    correctAnswer: string;
+    analysis: string;
 }
 
 export interface PaperScanResult {
@@ -58,8 +70,10 @@ export interface PaperScanResult {
     gradeSemester: string;
     paperLevel: string;
     pageNo: number;
+    /** 批次436：整页所有题的对错结果（包括判对的题），但不含答案 */
+    grading: PaperGrade[];
     items: PaperItem[];
-    stats: { total: number; wrong: number; blank: number; skipped: number };
+    stats: { total: number; right: number; wrong: number; blank: number; skipped: number };
     /** true = 这一页没认出任何题（拍糊/拍到手），前端要提示重拍 */
     empty: boolean;
 }
@@ -84,7 +98,8 @@ export interface AIService {
      */
     answerTutorQuestionStream(prompt: string): AsyncIterable<string>;
     /**
-     * 整页试卷识别（只要错题与空白题，不给答案）。
+     * 整页试卷识别（先批改整页，再返回错题/空题及其参考答案）。
+     * ★ 判对题与 grading 区永不带答案；答案只在 items（错题/空题）里。
      * ★ 声明成**可选**：Gemini / Azure 两家还没实现，线上走 OpenAI 通道。
      *   接口层发现没实现要明确报错，不许静默降级成"什么都没识别到"。
      */

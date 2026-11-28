@@ -488,22 +488,18 @@ export default function ErrorDetailPage() {
     );
 
     /**
-     * ★★★ 光把「答案卡 / 解析卡」按住是不够的（批次 WNPAPER）。
-     *   详情页还有三条路能把答案送到学生手里：
-     *     ① 问小老师（TutorChat，且能被父页面 postMessage 唤起）
-     *     ② 视频讲解（VideoExplain 截图直读直解）
-     *     ③ GeoGebra 一键生成演示（也是先解题再画图）
-     *   三条都是"解题器"，留着等于把刚堵的口子从侧面又开一遍。
-     *   ⇒ 拍照收卷的题**整块不挂载**，改给一句说明 + 指向「练习」。
-     *   注意是"不挂载"而不是"藏起来"：TutorChat 里那个 message 监听一旦挂上，
-     *   hl-platform 工具栏发 `wn:tutor-open` 就能把抽屉弹开。
+     * ★★★ 批次436 用户拍板：拍照收卷的**错题开放视频讲解**（方便学生解决错题），
+     *   但「问小老师」和 GeoGebra 演示仍然不挂载：
+     *     · TutorChat 监听 `wn:tutor-open`，藏起来也会被父页面唤起；
+     *     · GeoGebra 是完整解题演示，口径上仍收在「练习」之后。
+     *   答案卡/解析卡沿用旧判断：新卷错题已有答案，老卷没答案时继续显示锁定说明。
      */
     const fromPaperScan = !!item.paperScanId;
     const solverLockedNotice = (
         <div className="rounded-lg border border-dashed p-4 text-sm leading-6 text-muted-foreground">
-            <b className="text-foreground">{t.paper?.solverLockedTitle || "这道题不给讲解。"}</b>
+            <b className="text-foreground">{t.paper?.solverLockedTitle || "这道题可以生成视频讲解。"}</b>
             <br />
-            {t.paper?.solverLockedHint || "它是从卷子上收进来的，讲解里会带着答案。先自己做一遍（点上面的「练习」），做完再回来看。"}
+            {t.paper?.solverLockedHint || "从卷子上收进来的错题，下面的视频讲解可以直接出片。小老师追问和 GeoGebra 演示暂不开放；想先自己试试就点上面的「练习」。"}
         </div>
     );
 
@@ -654,11 +650,11 @@ export default function ErrorDetailPage() {
                     </CardContent>
                 </Card>
 
-                {/* 视频讲解（2026-10-24；2026-10-28 按用户要求挪到题目下方）：
+                {/* 视频讲解（2026-10-24；2026-10-28 挪到题目下方；批次436 对拍卷错题开放）：
                     截图直读直解 → videoclass 出片。入口常驻，已有任务自动恢复，
-                    服务端幂等不重复出片。
-                    WNPAPER：拍照收卷的题不挂载 —— 出片就是完整解题过程。 */}
-                {fromPaperScan ? solverLockedNotice : <VideoExplain errorItemId={item.id} questionText={item.questionText} />}
+                    服务端幂等不重复出片。 */}
+                {fromPaperScan && solverLockedNotice}
+                <VideoExplain errorItemId={item.id} questionText={item.questionText} />
 
                 <div className="grid gap-6 lg:grid-cols-2">
                     <Card className="border-primary/20">

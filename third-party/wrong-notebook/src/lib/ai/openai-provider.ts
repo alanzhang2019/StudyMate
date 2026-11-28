@@ -403,16 +403,16 @@ export class OpenAIProvider implements AIService {
     }
 
     /**
-     * 整页试卷识别（批次 WNPAPER）：只要**错题与空白题**，一个答案都不返回。
+     * 整页试卷识别（批次436）：先批改整页，再把错题/空题收进错题本。
      *
-     * 与 analyzeImage 的区别见 prompts.ts 的 generatePaperPrompt 注释 —— 简单说：
-     * 单题拍照是"帮他学"（给答案+解析），整卷识别是"帮他攒错题"（绝不给答案）。
+     * 与 analyzeImage 的区别见 prompts.ts 注释 —— 单题拍照给答案；整卷识别
+     * 先给「哪些对/哪些错/哪些空着」的批改结果，只有错题才附带参考答案与解析。
      *
-     * ★★★ 防泄漏是**两层**的，缺一不可：
-     *   ① 提示词要求模型不许写答案、错因只能从 7 个枚举词里选；
+     * ★★★ 答案边界是**两层**的，缺一不可：
+     *   ① 提示词要求判对题和 grading 区不写答案、错因只能从 7 个枚举词选；
      *   ② 返回前一律过 `buildPaperResult()` 白名单重建（paper-rules.mjs）——
-     *      模型就算多吐 correctAnswer / analysis / solution，也不会被搬进返回体。
-     *   只靠①等于把产品红线交给模型的心情。
+     *      判对题直接丢掉，grading 白名单里没有答案字段，只有 items 允许带答案。
+     *   只靠①等于把产品口径交给模型的心情。
      */
     async analyzePaperPage(
         imageBase64: string,

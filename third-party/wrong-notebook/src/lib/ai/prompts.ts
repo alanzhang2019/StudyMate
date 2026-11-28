@@ -729,33 +729,31 @@ export function generateReanswerPrompt(
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// 「拍整张卷子」：一次认一整页，只挑错题与空白题，★ 一个答案都不许输出
+// 「拍整张卷子」：先批整页，再把错题/空题收进错题本（批次436）
 // ─────────────────────────────────────────────────────────────────────────
 /**
- * 与 generateAnalyzePrompt 的区别（别合并，两条链路的目标正好相反）：
- *   · 单题拍照：学生拍一道题，我们要把**答案和解析**算出来给他校对 —— 那是"帮他学"；
- *   · 整卷识别：学生拍一张卷子，我们只要"哪几道要进错题本"，**绝不能**把答案吐出来 ——
- *     否则他下次直接拍整张卷子抄。所以这里的第一条硬规定是"不许写答案"。
+ * 与 generateAnalyzePrompt 的区别（别合并，两条链路目标不同）：
+ *   · 单题拍照：学生拍一道题，要答案+解析帮他校对；
+ *   · 整卷识别：先给出**整页批改结果**（哪些对、哪些错、哪些空着），
+ *     再把错题/空题收进错题本，并给这些错题参考答案+解析，供错题详情里的视频讲解使用。
  *
- * ★★★ 为什么"不许写答案"要写成三条不同的说法（禁止 + 字段白名单 + 错因枚举）：
- *   只写一句"不要输出正确答案"，模型仍会在 reason 里写「应为 x=8」「先移项再合并」——
- *   那是它最自然的表达方式，实测同类提示词里这类"顺手解释"是最难禁掉的一类泄漏。
- *   所以错因只许从**固定枚举**里选一个词，它在结构上就没有写数字/式子的位置。
+ * ★★★ 答案边界（批次436 用户拍板反转旧「一个答案都不给」口径）：
+ *   **判对的题**和**批改结果 grading 区**永远不许出现答案；
+ *   只有 wrong/blank 的 items 才允许 correctAnswer / analysis。
+ *   这样学生能看到自己错在哪，却不能靠「拍一张自己写对的卷子」抄答案。
  *
- * ★★ 老师批改痕迹优先（用户拍板"两者结合"）：
- *   卷面上有红叉/扣分/半勾 = 老师已经判过错，以老师为准（老师看到的是完整过程，
- *   而模型只看到一张可能模糊的照片）；卷面干干净净没批过，才让模型自己判，
- *   并且前端会把这批题标成「AI 判断，可能有误」—— 两种来源在 UI 上必须能分清。
+ * ★★ 老师批改痕迹优先：卷面有红叉/扣分/半勾 = 老师已判错，以老师为准；
+ *   卷面干干净净没批过，才让模型自己判，并在 UI 上标「AI 判断，可能有误」。
  */
 const PAPER_HINT_ZH = [
-    '你在帮一个学生把**整张试卷/练习卷**上的错题和空题整理进错题本。',
-    '请完成四件事：① 认出这一页上的每一道题（题号 + 题干 + 选项）；② 照抄学生**手写**的作答；',
-    '③ 判断这道题要不要进错题本；④ 给出知识点标签。',
+    '你在帮一个学生把**整张试卷/练习卷**先批一遍，再把错题和空题整理进错题本。',
+    '请完成五件事：① 认出这一页上的每一道题（题号 + 题干 + 选项）；② 照抄学生**手写**的作答；',
+    '③ 给出每道题的批改结果（对 / 错 / 空着）；④ **只给错题和空题**写参考答案与简短解析；⑤ 给知识点标签。',
     '',
-    '★★★ 第一条硬规定：**任何字段都不许出现答案**。',
-    '  · 你可以在**心里**把题做一遍来判断对错，但**绝对不要**把正确答案、计算结果、解题步骤、',
-    '    「应为…」「答案是…」「先…再…」这类话写进任何一个字段里。',
-    '  · 输出里出现任何一个数字结果、式子结果或解题过程，都算错误输出。',
+    '★★★ 第一条硬规定：**判对了的题，任何字段都不许出现答案**；',
+    '  grading（批改结果）里**一个答案字段都不许有**，只能写「对/错/空」和学生的作答。',
+    '  只有 items 里的错题/空题才允许写 correctAnswer 和 analysis。',
+    '  · 判对题可以在心里算一遍确认，但绝对不要把正确答案、计算结果、解题步骤写进它的任何字段。',
     '  · 错因只许从下面 7 个词里挑一个，**不许自己造句**：',
     '    计算错误 / 概念不清 / 审题不清 / 方法不会 / 格式单位 / 未作答 / 其他',
     '',
@@ -763,9 +761,12 @@ const PAPER_HINT_ZH = [
     '- 只输出**一个 JSON 对象**，不要解释、不要 markdown 代码块、不要前后缀。',
     '- 结构如下（**只许出现这些字段名**）：',
     '{"subject":"数学","title":"第四单元测评","gradeSemester":"初二上","paperLevel":"a",',
-    ' "items":[{"no":"3","section":"一、选择题","questionText":"题干原文","options":["2x+1","x-3"],',
-    ' "studentAnswer":"B","teacherMark":"wrong","modelVerdict":"wrong","errorTag":"计算错误",',
-    ' "knowledgePoints":["一元一次方程"]}]}',
+    ' "grading":[{"no":"1","section":"一、选择题","questionText":"题干原文","studentAnswer":"B",',
+    ' "status":"wrong","evidence":"teacher","pageNo":1}],',
+    ' "items":[{"no":"1","section":"一、选择题","questionText":"题干原文","options":["2x+1","x-3"],',
+    ' "studentAnswer":"B","teacherMark":"wrong","modelVerdict":"wrong","status":"wrong","evidence":"teacher",',
+    ' "correctAnswer":"x=2","analysis":"移项后合并同类项。","errorTag":"计算错误",',
+    ' "knowledgePoints":["一元一次方程"],"pageNo":1}]}',
     '',
     '字段口径：',
     '  · no：卷面题号原样抄（"1"、"2(1)"、"三、5" 都行），同一页里必须唯一。',
@@ -777,7 +778,7 @@ const PAPER_HINT_ZH = [
     '    看不清的字用「?」保留位置。题干跨行时合并成一段（保留原标点）。',
     '  · options：这道题是选择题时，把 A/B/C/D 各选项的**内容**逐条抄进来（纸面顺序，不要带「A.」前缀）。',
     '    不是选择题就写 []。',
-    '  · studentAnswer：学生**手写**的作答原文；没写就写空串 ""（空题也必须进 items，不要省略）。',
+    '  · studentAnswer：学生**手写**的作答原文；没写就写空串 ""（空题必须同时出现在 grading 和 items 里）。',
     '    ★ 印在纸上的题目、选项、答案**不是**学生的作答，绝不要当成他写的。',
     '  · teacherMark：卷面上**老师的批改痕迹**，三选一：',
     '      "wrong" = 有红叉/✗/斜线划掉/红笔扣分（如 -2）/半勾/圈出错处；',
@@ -786,55 +787,69 @@ const PAPER_HINT_ZH = [
     '    ★ 只认**老师笔迹**（通常是红笔、与作答明显不同色）；学生自己的笔迹不算批改痕迹。',
     '  · modelVerdict：你自己判断的结果，三选一："right" / "wrong" / "blank"。',
     '    学生完全没作答 ⇒ 一律 "blank"（不用管对不对）。',
+    '  · status：这道题的**最终批改结果**，三选一 "right" / "wrong" / "blank"。',
+    '    老师批对 ⇒ "right"；老师批错 ⇒ "wrong"；没批过就按 modelVerdict；没作答 ⇒ "blank"。',
+    '  · evidence：结果来自谁："teacher"（老师批过）/ "blank"（没作答）/ "model"（模型自判）。',
+    '  · correctAnswer / analysis：**只在 items 里写**，而且只给 wrong/blank 题；判对题写空串 ""。',
+    '    analysis 用两三句说清关键一步即可，不要长篇讲解。',
     '  · errorTag / knowledgePoints：错因标签（只从上面 7 个词里选）与知识点（1~3 个，用课本里的说法）。',
-    '    teacherMark 是 "right" 的题不收录，可以不写这两个字段。',
+    '    status 是 "right" 的题不进 items，可以不写这两个字段。',
     '',
     '收录口径（★ 决定哪道题进错题本，按这个顺序想）：',
-    '  1. 学生完全没作答 ⇒ 收录（空题）。',
-    '  2. 老师批了错（teacherMark="wrong"）⇒ 收录，**以老师为准**，就算你觉得学生写对了也照样收录。',
-    '  3. 老师批了对（teacherMark="right"）⇒ **不收录**。',
-    '  4. 卷面没有批改痕迹（teacherMark="none"）⇒ 按你自己的 modelVerdict：wrong 才收录。',
-    '  ★ 只输出**要收录**的题（错题 + 空题）。判对了的题、以及卷头卷尾那些不是题的行，一律不要出现在 items 里。',
+    '  1. 学生完全没作答 ⇒ status="blank"，进 items。',
+    '  2. 老师批了错（teacherMark="wrong"）⇒ status="wrong"，进 items，**以老师为准**。',
+    '  3. 老师批了对（teacherMark="right"）⇒ status="right"，**不进 items**。',
+    '  4. 卷面没有批改痕迹（teacherMark="none"）⇒ 按 modelVerdict：wrong/blank 进 items，right 不进。',
+    '  ★ grading 必须包含这一页**所有题目**（包括判对的）；items 只放要收录的错题和空题。',
+    '    卷头卷尾那些不是题的行，两边都不要写。',
     '',
     '其它：',
-    '- 卷头的标题、姓名/班级/考号那一行、「满分 xx 分」、页码、页脚网址**都不是题**，不要写进 items。',
+    '- 卷头的标题、姓名/班级/考号那一行、「满分 xx 分」、页码、页脚网址**都不是题**。',
     '- 题目被翻页截断时，只抄本页能看见的部分，不要猜下一页的内容。',
     '- 整页没有一道题能认出来（拍糊了、拍到手或桌面）⇒ 输出 {"empty":true}。',
     '- 公式用常见文本写法（3/4、x^2、√2、≤）。',
-    '- 除 no/section/questionText/options/studentAnswer/teacherMark/modelVerdict/errorTag/knowledgePoints 之外的字段，一个都不要输出。',
+    '- grading 里除 no/section/questionText/studentAnswer/status/evidence/pageNo 之外，一个字段都不要输出。',
 ].join('\n');
 
 const PAPER_HINT_EN = [
-    'You are helping a student file the WRONG and BLANK questions of a whole exam paper into a mistake notebook.',
-    'Do four things: (1) find every question on this page (number + stem + options); (2) transcribe the student\'s HANDWRITTEN answer;',
-    '(3) decide whether it must be filed; (4) give knowledge-point tags.',
+    'You are grading a whole exam page for a student, then filing its WRONG and BLANK questions into a mistake notebook.',
+    'Do five things: (1) find every question on the page; (2) transcribe the student\'s HANDWRITTEN answer;',
+    '(3) mark every question right / wrong / blank; (4) give a short correct answer and explanation ONLY for wrong/blank ones;',
+    '(5) give knowledge-point tags.',
     '',
-    '★★★ Hard rule #1: NEVER output the answer in any field.',
-    '  You may work the problem out silently to judge correctness, but do NOT write the correct answer, the computed result,',
-    '  the solution steps, or sentences like "should be 8" / "the answer is" into ANY field.',
+    '★★★ Hard rule: NEVER put an answer into a RIGHT question or into ANY grading row.',
+    '  grading may only carry question number, stem, student answer, status and evidence.',
+    '  Only items (wrong/blank questions) may carry correctAnswer and analysis.',
     '  · errorTag must be one of these exact words: 计算错误 / 概念不清 / 审题不清 / 方法不会 / 格式单位 / 未作答 / 其他',
     '',
     'Output: ONE JSON object, no prose, no markdown fence, only these keys:',
-    '{"subject":"数学","title":"Unit 4 Test","gradeSemester":"","paperLevel":"a","items":[{"no":"3","section":"","questionText":"...","options":[],"studentAnswer":"B","teacherMark":"wrong","modelVerdict":"wrong","errorTag":"计算错误","knowledgePoints":["..."]}]}',
+    '{"subject":"数学","title":"Unit 4 Test","gradeSemester":"","paperLevel":"a",',
+    ' "grading":[{"no":"1","section":"","questionText":"...","studentAnswer":"B","status":"wrong","evidence":"teacher","pageNo":1}],',
+    ' "items":[{"no":"1","section":"","questionText":"...","options":[],"studentAnswer":"B","teacherMark":"wrong",',
+    ' "modelVerdict":"wrong","status":"wrong","evidence":"teacher","correctAnswer":"x=2","analysis":"...",',
+    ' "errorTag":"计算错误","knowledgePoints":["..."],"pageNo":1}]}',
     '',
     'Field rules:',
     '  · questionText: verbatim transcript of the printed stem. Do not summarise, shorten or correct. Use "?" for illegible chars.',
     '  · options: option CONTENTS without the "A." prefix; [] if not multiple-choice.',
-    '  · studentAnswer: verbatim handwritten answer; empty string if the student left it blank (blank questions MUST still be listed).',
+    '  · studentAnswer: verbatim handwritten answer; empty string if the student left it blank (blank questions go into BOTH arrays).',
     '  · teacherMark: "wrong" (red X / cross / deducted marks / half tick) | "right" (tick / correct mark) | "none" (paper not graded).',
     '    Only the TEACHER\'s pen marks count, never the student\'s own writing.',
-    '  · modelVerdict: "right" / "wrong" / "blank" (blank means the student wrote nothing).',
+    '  · modelVerdict: "right" / "wrong" / "blank".',
+    '  · status: final verdict "right" / "wrong" / "blank"; evidence: "teacher" / "blank" / "model".',
+    '  · correctAnswer / analysis: ONLY inside items, ONLY for wrong/blank questions; empty string for anything else.',
     '',
     'Filing rules: blank => file; teacherMark "wrong" => file (teacher wins); teacherMark "right" => skip;',
-    'teacherMark "none" => file only if your modelVerdict is "wrong".',
-    'Only list questions that must be filed. Never include the page header, name/class line, "full marks" line, page number or footer.',
+    'teacherMark "none" => file only if modelVerdict is wrong/blank.',
+    'grading must list EVERY question on the page (including right ones); items only wrong/blank ones.',
+    'Never include the page header, name/class line, "full marks" line, page number or footer.',
     'If the page has no readable question at all, output {"empty":true}.',
 ].join('\n');
 
 /**
  * 生成整卷识别提示词。
- * ★ 不接 customTemplate：单题链路那边允许用户覆盖提示词（`config.prompts.analyze`），
- *   但这条链路的"不许给答案"是产品红线 —— 一旦可被线上配置覆盖，等于给抄作业开了个开关。
+ * ★ 不接 customTemplate：单题链路允许用户覆盖提示词，但这条链路的
+ *   「答案边界 + 老师优先」是产品口径，不能被线上配置关掉。
  */
 export function generatePaperPrompt(
   language: 'zh' | 'en',
@@ -860,7 +875,7 @@ export function generatePaperPrompt(
     parts.push(
       '',
       language === 'zh'
-        ? '注意：这份卷子看起来**没有老师批改痕迹**，请按你自己的判断（modelVerdict）决定收录哪些题，teacherMark 一律写 "none"。'
+        ? '注意：这份卷子看起来**没有老师批改痕迹**，请按你自己的判断（modelVerdict/status）批改并决定收录哪些题，teacherMark 一律写 "none"。'
         : 'Note: this paper has no teacher marks; decide by your own verdict and always set teacherMark to "none".'
     );
   }

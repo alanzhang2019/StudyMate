@@ -16,6 +16,9 @@ const MAX_ITEMS = 60;
 const MAX_PAGE_BYTES = 3_000_000; // base64 字符数，约 2.2MB 原图
 /** 判重时比对题干前多少字符（同一张卷子拍两次、或同题从两个入口进来） */
 const DEDUP_PREFIX = 40;
+/** 只接字符串，防前端把对象塞进答案字段变成 "[object Object]" */
+const textOf = (v: any, max: number): string | null =>
+    typeof v === 'string' ? (v.trim().slice(0, max) || null) : null;
 
 /**
  * 拍整张卷子入库。
@@ -23,8 +26,9 @@ const DEDUP_PREFIX = 40;
  * 一次请求完成三件事：建卷子 → 存整页图 → 把选中的错题/空白题写成 ErrorItem。
  *
  * ★★★ 三条不能动的规矩：
- *   ① **绝不写答案**。answerText / analysis / mistakeAnalysis 一律 null ——
- *      哪怕前端手滑把答案塞进 body 也不接（这个接口不读这些字段）。
+ *   ① **答案只给错题/空题**。answerText / analysis 从识别结果的 correctAnswer/analysis 来，
+ *      只写进 verdict=wrong/blank 的条目；判对题在这条链路上根本不会作为 item 提交。
+ *      mistakeAnalysis 只存 7 个枚举错因词，不接受模型顺手写的整句解释。
  *   ② **整页图一页只存一份**（PaperPage），同一页上的 8 道错题都指回那一行。
  *      不像单题拍照那样每题存一份整页 base64，那是把库撑爆最快的办法。
  *   ③ 判重：同一个人 + 同题干前 40 字已在库里 ⇒ 跳过并如实回报，
@@ -168,10 +172,11 @@ export async function POST(req: Request) {
                         subjectId: subjectId || null,
                         originalImageUrl: '', // ★ 不存图：整页图在 PaperPage 里，这里只指回去
                         questionText: it.questionText,
-                        // ★★★ 下面四个字段**永远为空**：拍卷子不给答案（防抄作业）
-                        answerText: null,
-                        analysis: null,
-                        mistakeAnalysis: null,
+                        // ★★★ 批次436：答案只给进错题本的错题/空题；判对题不会走到这里。
+                        //    白名单式读取：body 里的其它字段（尤其 answerText 本身）一概不接。
+                        answerText: textOf(it?.correctAnswer, 600),
+                        analysis: textOf(it?.analysis, 1200),
+                        mistakeAnalysis: textOf(it?.errorTag, 24),
                         wrongAnswerText: String(it?.studentAnswer || '').trim() || null,
                         mistakeStatus: it.verdict === 'blank' ? 'not_attempted' : 'wrong_attempt',
                         knowledgePoints: JSON.stringify(tagNames),
