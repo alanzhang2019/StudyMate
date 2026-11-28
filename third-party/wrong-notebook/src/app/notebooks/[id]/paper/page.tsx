@@ -379,8 +379,6 @@ export default function PaperScanPage() {
                         <div className="flex items-center justify-between text-sm">
                             <span className="text-muted-foreground">
                                 {(t.paper?.found || "找到 {n} 道要收的题").replace("{n}", String(totalFound))}
-                            <span className="text-muted-foreground">
-                                {(t.paper?.found || "找到 {n} 道要收的题").replace("{n}", String(totalFound))}
                                 {pageResults.some((r) => r.empty) && (
                                     <span className="ml-2 inline-flex items-center gap-1 text-amber-700">
                                         <AlertTriangle className="h-3.5 w-3.5" />
