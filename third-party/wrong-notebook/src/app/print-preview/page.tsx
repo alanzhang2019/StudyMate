@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api-client";
 import { ErrorItem, PaginatedResponse } from "@/types/api";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { PRINT_PREVIEW_PAGE_SIZE } from "@/lib/constants/pagination";
+import { parseOriginalImages } from "@/lib/original-images";
 import {
     getPrintPreviewCountLabel,
     getPrintPreviewEmptyState,
@@ -258,14 +259,17 @@ function PrintPreviewContent() {
                                     <MarkdownRenderer content={item.questionText} />
                                 </div>
                             ) : (
-                                item.originalImageUrl && (
-                                    <div className="mb-4">
-                                        <img
-                                            src={item.originalImageUrl}
-                                            alt={t.detail?.originalProblem || 'Question Image'}
-                                            className="h-auto border rounded"
-                                            style={{ maxWidth: `${imageScale}%` }}
-                                        />
+                                parseOriginalImages(item.originalImageUrl).length > 0 && (
+                                    <div className="mb-4 space-y-2">
+                                        {parseOriginalImages(item.originalImageUrl).map((src, i) => (
+                                            <img
+                                                key={i}
+                                                src={src}
+                                                alt={`${t.detail?.originalProblem || 'Question Image'} ${i + 1}`}
+                                                className="h-auto border rounded"
+                                                style={{ maxWidth: `${imageScale}%` }}
+                                            />
+                                        ))}
                                     </div>
                                 )
                             )}

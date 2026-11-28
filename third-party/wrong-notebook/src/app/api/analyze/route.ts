@@ -7,6 +7,7 @@ import { calculateGrade } from "@/lib/grade-calculator";
 import { prisma } from "@/lib/prisma";
 import { badRequest, internalError, createErrorResponse, ErrorCode } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
+import { normalizeAnalyzeImages } from "@/lib/original-images";
 
 const logger = createLogger('api:analyze');
 
@@ -23,29 +24,34 @@ export async function POST(req: Request) {
 
     try {
         const body = await req.json();
-        let { imageBase64, mimeType, language, subjectId } = body;
+        // ★ 批次 WN440：imageBase64s 是同一道题的多页（最多 6 页），
+        //   老客户端只发 imageBase64 时逐字走原来的单页路径。
+        let { imageBase64, imageBase64s, mimeType, language, subjectId } = body;
 
         logger.debug({
             imageLength: imageBase64?.length,
+            imageCount: Array.isArray(imageBase64s) ? imageBase64s.length : 1,
             mimeType,
             language,
             subjectId
         }, 'Request received');
 
-        if (!imageBase64) {
+        if (!imageBase64 && !(Array.isArray(imageBase64s) && imageBase64s.length)) {
             logger.warn('Missing image data');
             return badRequest("Missing image data");
         }
 
-        // Parse Data URL if present
-        if (imageBase64.startsWith('data:')) {
-            const matches = imageBase64.match(/^data:([^;]+);base64,(.+)$/);
-            if (matches) {
-                mimeType = matches[1];
-                imageBase64 = matches[2];
-                logger.debug({ mimeType, base64Length: imageBase64.length }, 'Parsed Data URL');
-            }
+        // Parse Data URL if present（第一页的 mimeType 沿用请求里的值作兜底）
+        const allImages = normalizeAnalyzeImages(imageBase64s, imageBase64);
+        if (!allImages.length) {
+            logger.warn('Missing image data after normalization');
+            return badRequest("Missing image data");
         }
+        const primaryImage = allImages[0];
+        const additionalImages = allImages.slice(1);
+        imageBase64 = primaryImage.base64;
+        mimeType = primaryImage.mimeType || mimeType || 'image/jpeg';
+        logger.debug({ mimeType, base64Length: imageBase64.length, pages: allImages.length }, 'Parsed Data URL');
 
         // 先获取用户年级信息，用于动态生成 AI prompt 中的标签列表
         let userGrade: 7 | 8 | 9 | 10 | 11 | 12 | null = null;
@@ -103,7 +109,7 @@ export async function POST(req: Request) {
 
         logger.info({ userGrade, userGradeSemester, subject: subjectChinese }, 'Calling AI service for image analysis');
         const aiService = getAIService();
-        const analysisResult = await aiService.analyzeImage(imageBase64, mimeType, language, userGrade, subjectChinese, userGradeSemester);
+        const analysisResult = await aiService.analyzeImage(imageBase64, mimeType, language, userGrade, subjectChinese, userGradeSemester, additionalImages);
 
         logger.debug({
             knowledgePointsCount: analysisResult.knowledgePoints?.length,

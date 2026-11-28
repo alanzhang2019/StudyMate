@@ -40,8 +40,10 @@ const MUT = [
         '{fromPaperScan ? null : <VideoExplain errorItemId={item.id} questionText={item.questionText} />}', 'B. '],
     ['⑨ 提示词不再要求整页批改', 'src/lib/ai/prompts.ts',
         'grading 必须包含这一页', 'grading 可以省略', 'B. '],
+    // ★ WN440：版本串改为 1.9.2-papergrade436-multiimg440，历史标记必须保留。
+    //   这里只摘标记本身，不锚整串（否则追加新批次就会让反证自己失效）。
     ['⑩ 版本标记摘掉', 'package.json',
-        '"version": "1.9.1-papergrade436"', '"version": "1.9.1"', 'B. '],
+        'papergrade436', '', 'B. '],
     ['⑪ 中文批改文案删掉', 'src/lib/translations.ts',
         'gradeTitle: "批改结果",', '', 'B. '],
 ];

@@ -4,7 +4,8 @@ import { useCallback, useState, useEffect } from "react";
 import { useDropzone } from "react-dropzone";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { UploadCloud, Loader2, Monitor } from "lucide-react";
+import { UploadCloud, Loader2, Monitor, Images } from "lucide-react";
+import { MAX_PAGES } from "@/lib/original-images";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 // 添加 CaptureController 类型声明
@@ -19,11 +20,13 @@ declare global {
 }
 
 interface UploadZoneProps {
-    onImageSelect: (file: File) => void;  // 改为传递 File 对象
+    /** ★ 批次 WN440：一次可交多页，回调拿到的是整批文件（按选择顺序）。 */
+    onImagesSelect: (files: File[]) => void;
     isAnalyzing: boolean;
+    selectedCount?: number;
 }
 
-export function UploadZone({ onImageSelect, isAnalyzing }: UploadZoneProps) {
+export function UploadZone({ onImagesSelect, isAnalyzing, selectedCount = 0 }: UploadZoneProps) {
     const { t } = useLanguage();
     const [isScreenshotting, setIsScreenshotting] = useState(false);
     const [isClient, setIsClient] = useState(false);
@@ -39,13 +42,15 @@ export function UploadZone({ onImageSelect, isAnalyzing }: UploadZoneProps) {
 
     const onDrop = useCallback(
         (acceptedFiles: File[]) => {
-            const file = acceptedFiles[0];
-            if (file) {
-                // 直接传递 File 对象，让父组件处理压缩
-                onImageSelect(file);
+            // ★ 批次 WN440：不再只取 [0]。超出上限时保留前 MAX_PAGES 张并如实告知，
+            //   不静默丢掉后续页（学生还以为都传上去了）。
+            const taken = acceptedFiles.slice(0, MAX_PAGES);
+            if (taken.length) onImagesSelect(taken);
+            if (acceptedFiles.length > taken.length) {
+                alert((t.upload?.tooManyPages || '一次最多 {max} 页').replace('{max}', String(MAX_PAGES)));
             }
         },
-        [onImageSelect]
+        [onImagesSelect, t]
     );
 
     const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -53,7 +58,7 @@ export function UploadZone({ onImageSelect, isAnalyzing }: UploadZoneProps) {
         accept: {
             "image/*": [".jpeg", ".jpg", ".png"],
         },
-        maxFiles: 1,
+        multiple: true,
         disabled: isAnalyzing,
     });
     // 检查是否支持屏幕截图
@@ -157,7 +162,7 @@ export function UploadZone({ onImageSelect, isAnalyzing }: UploadZoneProps) {
                     const file = new File([blob], `screenshot-${Date.now()}.png`, {
                         type: 'image/png'
                     });
-                    onImageSelect(file);
+                    onImagesSelect([file]);
                     console.log('✅ 截图完成，当前页面未跳转');
                 } else {
                     alert('截图转换失败');
@@ -203,6 +208,16 @@ export function UploadZone({ onImageSelect, isAnalyzing }: UploadZoneProps) {
                         <p className="text-xs text-muted-foreground mt-2">
                             {t.upload.support}
                         </p>
+                        <p className="text-xs text-muted-foreground mt-1 flex items-center justify-center gap-1">
+                            <Images className="h-3.5 w-3.5" />
+                            {(t.upload?.multiHint || '可一次选多页（最多 {max} 页）').replace('{max}', String(MAX_PAGES))}
+                        </p>
+                        {selectedCount > 0 && (
+                            <p className="text-xs font-medium text-primary mt-1">
+                                {(t.upload?.pagesSelected || '已选 {n} 页，按选择顺序逐页裁剪后一起识别')
+                                    .replace('{n}', String(selectedCount))}
+                            </p>
+                        )}
                     </div>
                 </CardContent>
             </Card>

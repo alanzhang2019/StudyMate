@@ -10,6 +10,8 @@ import { useLanguage } from "@/contexts/LanguageContext";
 interface ImageCropperProps {
     imageSrc: string;
     open: boolean;
+    /** 多页裁剪时显示「第 n / N 页」，单页不显示。 */
+    pageLabel?: string;
     onClose: () => void;
     onCropComplete: (croppedImageBlob: Blob) => void;
 }
@@ -39,7 +41,7 @@ interface ImageCropperProps {
  * ★ 初始裁剪框几乎贴住整幅图（96%）：学生多半只想裁掉桌面、手指、别的题目，
  *   原来默认 80%×50% 居中，反而每次都要先把框拉大。
  */
-export function ImageCropper({ imageSrc, open, onClose, onCropComplete }: ImageCropperProps) {
+export function ImageCropper({ imageSrc, open, pageLabel, onClose, onCropComplete }: ImageCropperProps) {
     const { t } = useLanguage();
     const [crop, setCrop] = useState<Crop>();
     const [zoom, setZoom] = useState(1);
@@ -125,6 +127,7 @@ export function ImageCropper({ imageSrc, open, onClose, onCropComplete }: ImageC
                 <DialogHeader className="shrink-0 flex-row items-center gap-2 space-y-0 px-4 py-2 pr-12 border-b">
                     <DialogTitle className="text-base">
                         {t.common.cropper?.title || "Crop Image"}
+                        {pageLabel && <span className="ml-2 text-xs font-normal text-muted-foreground">{pageLabel}</span>}
                     </DialogTitle>
                     <div className="ml-auto flex items-center gap-1">
                         <Button

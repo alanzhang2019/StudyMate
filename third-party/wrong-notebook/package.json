@@ -1,6 +1,6 @@
 {
   "name": "wrong-notebook",
-  "version": "1.9.1-papergrade436",
+  "version": "1.9.2-papergrade436-multiimg440",
   "private": true,
   "scripts": {
     "dev": "next dev -H 0.0.0.0",

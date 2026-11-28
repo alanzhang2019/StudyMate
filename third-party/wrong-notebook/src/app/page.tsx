@@ -13,6 +13,7 @@ import { AnalyzeResponse, Notebook, AppConfig } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { processImageFile } from "@/lib/image-utils";
+import { MAX_PAGES, serializeOriginalImages } from "@/lib/original-images";
 import { Upload, BookOpen, Tags, LogOut, BarChart3, PenLine } from "lucide-react";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { BroadcastNotification } from "@/components/broadcast-notification";
@@ -31,7 +32,8 @@ function HomeContent() {
     const [elapsedSec, setElapsedSec] = useState(0);
     const analysisStartRef = useRef(0);
     const [parsedData, setParsedData] = useState<ParsedQuestion | null>(null);
-    const [currentImage, setCurrentImage] = useState<string | null>(null);
+    // ★ 批次 WN440：多页题存 JSON 数组，单页仍存原来的 data URL 字符串。
+    const [currentImages, setCurrentImages] = useState<string[]>([]);
     const { t, language } = useLanguage();
     const searchParams = useSearchParams();
     const router = useRouter();
@@ -119,20 +121,54 @@ function HomeContent() {
         };
     }, [analysisStep, safetyTimeout]);
 
-    const onImageSelect = (file: File) => {
-        const imageUrl = URL.createObjectURL(file);
-        setCroppingImage(imageUrl);
-        setIsCropperOpen(true);
+    // ★ 批次 WN440：多页按选择顺序逐页裁剪，全部裁完再一次性识别（一次 AI 调用看全页）。
+    const cropQueueRef = useRef<File[]>([]);
+    const croppedRef = useRef<File[]>([]);
+    const cropActiveRef = useRef(false);
+    const [queuedCount, setQueuedCount] = useState(0);
+    const [cropPageLabel, setCropPageLabel] = useState('');
+
+    const cropNext = () => {
+      const next = cropQueueRef.current.shift();
+      setQueuedCount(cropQueueRef.current.length);
+      if (!next) {
+        cropActiveRef.current = false;
+        setIsCropperOpen(false);
+        const done = croppedRef.current.slice();
+        croppedRef.current = [];
+        if (done.length) handleAnalyze(done);
+        return;
+      }
+      const total = croppedRef.current.length + cropQueueRef.current.length + 1;
+      setCropPageLabel(`${croppedRef.current.length + 1} / ${total}`);
+      setCroppingImage(URL.createObjectURL(next));
+      setIsCropperOpen(true);
+    };
+
+    const onImagesSelect = (files: File[]) => {
+      if (!files.length || analysisStep !== 'idle') return;
+      const active = cropActiveRef.current ? 1 : 0;
+      const room = Math.max(0, MAX_PAGES - (cropQueueRef.current.length + croppedRef.current.length + active));
+      const taken = files.slice(0, room);
+      if (taken.length < files.length) {
+        alert((t.upload?.tooManyPages || '一次最多 {max} 页').replace('{max}', String(MAX_PAGES)));
+      }
+      if (!taken.length) return;
+      cropQueueRef.current.push(...taken);
+      setQueuedCount(cropQueueRef.current.length);
+      if (!cropActiveRef.current) {
+        cropActiveRef.current = true;
+        croppedRef.current = [];
+        cropNext();
+      }
     };
 
     const handleCropComplete = async (croppedBlob: Blob) => {
-        setIsCropperOpen(false);
-        // Convert Blob to File
-        const file = new File([croppedBlob], "cropped-image.jpg", { type: "image/jpeg" });
-        handleAnalyze(file);
+      const done = croppedRef.current;
+      done.push(new File([croppedBlob], `page-${done.length + 1}.jpg`, { type: 'image/jpeg' }));
+      cropNext();
     };
-
-    const handleAnalyze = async (file: File) => {
+    const handleAnalyze = async (files: File[]) => {
         const startTime = Date.now();
         // 计时起点在"真正开始处理"这一刻（压缩阶段也算学生等的时间）
         analysisStartRef.current = startTime;
@@ -144,19 +180,21 @@ function HomeContent() {
         });
 
         try {
-            frontendLogger.info('[HomeAnalyze]', 'Step 1/5: Compressing image');
+            frontendLogger.info('[HomeAnalyze]', 'Step 1/5: Compressing image(s)', { pages: files.length });
             setAnalysisStep('compressing');
-            const base64Image = await processImageFile(file);
-            setCurrentImage(base64Image);
+            const base64Images = await Promise.all(files.map(processImageFile));
+            setCurrentImages(base64Images);
             frontendLogger.info('[HomeAnalyze]', 'Image compressed successfully', {
-                size: base64Image.length
+                pages: base64Images.length,
+                size: base64Images[0]?.length || 0
             });
 
             frontendLogger.info('[HomeAnalyze]', 'Step 2/5: Calling API endpoint /api/analyze');
             setAnalysisStep('analyzing');
             const apiStartTime = Date.now();
             const data = await apiClient.post<AnalyzeResponse>("/api/analyze", {
-                imageBase64: base64Image,
+                imageBase64: base64Images[0],
+                imageBase64s: base64Images,
                 language: language,
                 subjectId: initialNotebookId || autoSelectedNotebookId || undefined
             }, { timeout: aiTimeout }); // Use configured timeout
@@ -277,14 +315,15 @@ function HomeContent() {
             hasAnswerText: !!finalData.answerText,
             subjectId: finalData.subjectId,
             knowledgePointsCount: finalData.knowledgePoints?.length || 0,
-            hasImage: !!currentImage,
-            imageSize: currentImage?.length || 0,
+            hasImage: currentImages.length > 0,
+            imageCount: currentImages.length,
+            imageSize: currentImages[0]?.length || 0,
         });
 
         try {
             const result = await apiClient.post<{ id: string; duplicate?: boolean }>("/api/error-items", {
                 ...finalData,
-                originalImageUrl: currentImage || "",
+                originalImageUrl: serializeOriginalImages(currentImages),
             });
 
             // 检查是否是重复提交（后端去重返回）
@@ -583,7 +622,7 @@ function HomeContent() {
                         </div>
 
                         {inputMode === "image" ? (
-                            <UploadZone onImageSelect={onImageSelect} isAnalyzing={analysisStep !== 'idle'} />
+                            <UploadZone onImagesSelect={onImagesSelect} isAnalyzing={analysisStep !== 'idle'} selectedCount={queuedCount} />
                         ) : inputMode === "text" ? (
                             <TextInputZone
                                 onSubmit={handleTextSubmit}
@@ -613,6 +652,7 @@ function HomeContent() {
                     <ImageCropper
                         imageSrc={croppingImage}
                         open={isCropperOpen}
+                        pageLabel={cropPageLabel}
                         onClose={() => setIsCropperOpen(false)}
                         onCropComplete={handleCropComplete}
                     />
@@ -623,7 +663,7 @@ function HomeContent() {
                         initialData={parsedData}
                         onSave={handleSave}
                         onCancel={() => setStep("upload")}
-                        imagePreview={currentImage}
+                        imagePreview={currentImages[0] || null}
                         initialSubjectId={initialNotebookId || autoSelectedNotebookId || undefined}
                         aiTimeout={aiTimeout}
                     />

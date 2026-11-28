@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { authOptions } from "@/lib/auth";
 import { getServerSession } from "next-auth";
 import { getAIService } from "@/lib/ai";
+import { parseOriginalImages } from "@/lib/original-images";
 import { notFound, internalError, unauthorized } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
 
@@ -34,7 +35,8 @@ export async function POST(req: Request) {
             tags = [];
         }
 
-        const storedImage = errorItemWithSubject.originalImageUrl || '';
+        // ★ 批次 WN440：多页题存 JSON 数组；变式题仍需一张图，取第 1 页（与历史行为一致）。
+        const storedImage = parseOriginalImages(errorItemWithSubject.originalImageUrl || '')[0] || '';
         const originalImageUrl = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(storedImage)
             ? storedImage : undefined;
         if (storedImage && !originalImageUrl) {

@@ -12,6 +12,7 @@ import { AnalyzeResponse, Notebook, AppConfig } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { processImageFile } from "@/lib/image-utils";
+import { MAX_PAGES, serializeOriginalImages } from "@/lib/original-images";
 import { ArrowLeft, Upload, PenLine } from "lucide-react";
 import { ProgressFeedback, ProgressStatus } from "@/components/ui/progress-feedback";
 import { frontendLogger } from "@/lib/frontend-logger";
@@ -28,7 +29,8 @@ export default function AddErrorPage() {
     const [elapsedSec, setElapsedSec] = useState(0);
     const analysisStartRef = useRef(0);
     const [parsedData, setParsedData] = useState<ParsedQuestion | null>(null);
-    const [currentImage, setCurrentImage] = useState<string | null>(null);
+    // ★ 批次 WN440：多页题存 JSON 数组，单页仍存原来的 data URL 字符串。
+    const [currentImages, setCurrentImages] = useState<string[]>([]);
     const { t, language } = useLanguage();
     const [notebook, setNotebook] = useState<Notebook | null>(null);
     const [config, setConfig] = useState<AppConfig | null>(null);
@@ -109,19 +111,54 @@ export default function AddErrorPage() {
         };
     }, [analysisStep, safetyTimeout]);
 
-    const onImageSelect = (file: File) => {
-        const imageUrl = URL.createObjectURL(file);
-        setCroppingImage(imageUrl);
-        setIsCropperOpen(true);
+    // ★ 批次 WN440：多页按选择顺序逐页裁剪，全部裁完再一次性识别（一次 AI 调用看全页）。
+    const cropQueueRef = useRef<File[]>([]);
+    const croppedRef = useRef<File[]>([]);
+    const cropActiveRef = useRef(false);
+    const [queuedCount, setQueuedCount] = useState(0);
+    const [cropPageLabel, setCropPageLabel] = useState('');
+
+    const cropNext = () => {
+      const next = cropQueueRef.current.shift();
+      setQueuedCount(cropQueueRef.current.length);
+      if (!next) {
+        cropActiveRef.current = false;
+        setIsCropperOpen(false);
+        const done = croppedRef.current.slice();
+        croppedRef.current = [];
+        if (done.length) handleAnalyze(done);
+        return;
+      }
+      const total = croppedRef.current.length + cropQueueRef.current.length + 1;
+      setCropPageLabel(`${croppedRef.current.length + 1} / ${total}`);
+      setCroppingImage(URL.createObjectURL(next));
+      setIsCropperOpen(true);
+    };
+
+    const onImagesSelect = (files: File[]) => {
+      if (!files.length || analysisStep !== 'idle') return;
+      const active = cropActiveRef.current ? 1 : 0;
+      const room = Math.max(0, MAX_PAGES - (cropQueueRef.current.length + croppedRef.current.length + active));
+      const taken = files.slice(0, room);
+      if (taken.length < files.length) {
+        alert((t.upload?.tooManyPages || '一次最多 {max} 页').replace('{max}', String(MAX_PAGES)));
+      }
+      if (!taken.length) return;
+      cropQueueRef.current.push(...taken);
+      setQueuedCount(cropQueueRef.current.length);
+      if (!cropActiveRef.current) {
+        cropActiveRef.current = true;
+        croppedRef.current = [];
+        cropNext();
+      }
     };
 
     const handleCropComplete = async (croppedBlob: Blob) => {
-        setIsCropperOpen(false);
-        const file = new File([croppedBlob], "cropped-image.jpg", { type: "image/jpeg" });
-        handleAnalyze(file);
+      const done = croppedRef.current;
+      done.push(new File([croppedBlob], `page-${done.length + 1}.jpg`, { type: 'image/jpeg' }));
+      cropNext();
     };
-
-    const handleAnalyze = async (file: File) => {
+    const handleAnalyze = async (files: File[]) => {
         const startTime = Date.now();
         // 计时起点在"真正开始处理"这一刻（compressing 阶段的耗时也算学生等的时间）
         analysisStartRef.current = startTime;
@@ -133,19 +170,21 @@ export default function AddErrorPage() {
         });
 
         try {
-            frontendLogger.info('[AddAnalyze]', 'Step 1/5: Compressing image');
+            frontendLogger.info('[AddAnalyze]', 'Step 1/5: Compressing image(s)', { pages: files.length });
             setAnalysisStep('compressing');
-            const base64Image = await processImageFile(file);
-            setCurrentImage(base64Image);
+            const base64Images = await Promise.all(files.map(processImageFile));
+            setCurrentImages(base64Images);
             frontendLogger.info('[AddAnalyze]', 'Image compressed successfully', {
-                size: base64Image.length
+                pages: base64Images.length,
+                size: base64Images[0]?.length || 0
             });
 
             frontendLogger.info('[AddAnalyze]', 'Step 2/5: Calling API endpoint /api/analyze');
             setAnalysisStep('analyzing');
             const apiStartTime = Date.now();
             const data = await apiClient.post<AnalyzeResponse>("/api/analyze", {
-                imageBase64: base64Image,
+                imageBase64: base64Images[0],
+                imageBase64s: base64Images,
                 language: language,
                 subjectId: notebookId
             }, { timeout: aiTimeout }); // Use configured timeout
@@ -327,7 +366,7 @@ export default function AddErrorPage() {
         try {
             const result = await apiClient.post<{ id: string; duplicate?: boolean }>("/api/error-items", {
                 ...finalData,
-                originalImageUrl: currentImage || "",
+                originalImageUrl: serializeOriginalImages(currentImages),
                 subjectId: notebookId,
             });
 
@@ -412,7 +451,7 @@ export default function AddErrorPage() {
                         </div>
 
                         {inputMode === "image" ? (
-                            <UploadZone onImageSelect={onImageSelect} isAnalyzing={analysisStep !== 'idle'} />
+                            <UploadZone onImagesSelect={onImagesSelect} isAnalyzing={analysisStep !== 'idle'} selectedCount={queuedCount} />
                         ) : (
                             <TextInputZone
                                 onSubmit={handleTextSubmit}
@@ -426,7 +465,7 @@ export default function AddErrorPage() {
                 {step === "review" && parsedData && (
                     <CorrectionEditor
                         initialData={parsedData}
-                        imagePreview={currentImage}
+                        imagePreview={currentImages[0] || null}
                         onSave={handleSave}
                         onCancel={() => setStep("upload")}
                         initialSubjectId={notebookId}
@@ -438,6 +477,7 @@ export default function AddErrorPage() {
             <ImageCropper
                 imageSrc={croppingImage || ""}
                 open={isCropperOpen}
+                pageLabel={cropPageLabel}
                 onClose={() => setIsCropperOpen(false)}
                 onCropComplete={handleCropComplete}
             />

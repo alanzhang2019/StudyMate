@@ -220,7 +220,7 @@ export class OpenAIProvider implements AIService {
         }
     }
 
-    async analyzeImage(imageBase64: string, mimeType: string = "image/jpeg", language: 'zh' | 'en' = 'zh', grade?: 7 | 8 | 9 | 10 | 11 | 12 | null, subject?: string | null, gradeSemester?: string | null): Promise<ParsedQuestion> {
+    async analyzeImage(imageBase64: string, mimeType: string = "image/jpeg", language: 'zh' | 'en' = 'zh', grade?: 7 | 8 | 9 | 10 | 11 | 12 | null, subject?: string | null, gradeSemester?: string | null, additionalImages?: Array<{ base64: string; mimeType: string }>): Promise<ParsedQuestion> {
         const config = getAppConfig();
 
         // 从数据库获取各学科标签
@@ -247,10 +247,32 @@ export class OpenAIProvider implements AIService {
             prefetchedEnglishTags,
         }, gradeSemester);
 
+        // ★ 批次 WN440：一道题跨页时，所有页进**同一条** user message，让模型按页序
+        //   综合成一道题；单页时 imageParts 与改动前逐字一致（不给模型加任何新话）。
+        const morePages = Array.isArray(additionalImages) ? additionalImages.filter(x => x && x.base64) : [];
+        const pageCount = morePages.length + 1;
+        const pageHint = language === 'en'
+            ? `These are ${pageCount} photos of ONE question, in order (this is page 1, followed by pages 2-${pageCount}). Analyze them together as a single question; do not treat them as separate questions.`
+            : `这是同一道题按顺序拍摄的 ${pageCount} 页照片（本图是第 1 页，后面依次是第 2～${pageCount} 页）。请综合所有页面识别这一道题，不要当成多道题分别作答。`;
+        const imageParts: Array<any> = [
+            ...(morePages.length ? [{ type: 'text', text: pageHint }] : []),
+            {
+                type: "image_url",
+                image_url: {
+                    url: `data:${mimeType};base64,${imageBase64}`,
+                },
+            },
+            ...morePages.map((im, i) => ({
+                type: "image_url",
+                image_url: { url: `data:${im.mimeType || 'image/jpeg'};base64,${im.base64}` },
+            })),
+        ];
+
         logger.box('🔍 AI Image Analysis Request', {
             provider: 'OpenAI',
             endpoint: `${this.baseURL}/chat/completions`,
             imageSize: `${imageBase64.length} bytes`,
+            pages: pageCount,
             mimeType,
             model: this.model,
             language,
@@ -290,17 +312,7 @@ export class OpenAIProvider implements AIService {
                 // LongCat 使用不同的多模态格式，绕过 SDK 直接请求
                 const messages = this.adaptMessagesForLongCat([
                     { role: "system", content: systemPrompt },
-                    {
-                        role: "user",
-                        content: [
-                            {
-                                type: "image_url",
-                                image_url: {
-                                    url: `data:${mimeType};base64,${imageBase64}`,
-                                },
-                            },
-                        ],
-                    },
+                    { role: "user", content: imageParts },
                 ]);
 
                 const res = await fetch(`${this.baseURL}/chat/completions`, {
@@ -331,14 +343,7 @@ export class OpenAIProvider implements AIService {
                     },
                     {
                         role: "user",
-                        content: [
-                            {
-                                type: "image_url",
-                                image_url: {
-                                    url: `data:${mimeType};base64,${imageBase64}`,
-                                },
-                            },
-                        ],
+                        content: imageParts,
                     },
                 ];
                 const baseParams: any = {

@@ -21,6 +21,8 @@ import { NotebookSelector } from "@/components/notebook-selector";
 import { GeogebraDemo } from "@/components/geogebra-demo";
 import { VideoExplain } from "@/components/video-explain";
 import { TutorChat } from "@/components/tutor-chat";
+// ★ 批次 WN440：单页题仍存 data URL；多页题存 JSON 数组，展示必须同一入口解析。
+import { parseOriginalImages } from "@/lib/original-images";
 
 interface KnowledgeTag {
     id: string;
@@ -62,6 +64,7 @@ export default function ErrorDetailPage() {
     const router = useRouter();
     const { t, language } = useLanguage();
     const [item, setItem] = useState<ErrorItemDetail | null>(null);
+    const questionImages = parseOriginalImages(item?.originalImageUrl);
     const [loading, setLoading] = useState(true);
     const [isEditingNotes, setIsEditingNotes] = useState(false);
     const [notesInput, setNotesInput] = useState("");
@@ -603,12 +606,22 @@ export default function ErrorDetailPage() {
                             )}
                         </div>
 
-                        {item.originalImageUrl && (
+                        {questionImages.length > 0 && (
                             <div className="pt-3">
                                 <Button variant="outline" size="sm" onClick={() => setShowQuestionImage(!showQuestionImage)} className="flex items-center gap-2">
-                                    {showQuestionImage ? <><EyeOff className="h-4 w-4" />隐藏原题图片</> : <><ImageIcon className="h-4 w-4" />查看原题图片</>}
+                                    {showQuestionImage ? <><EyeOff className="h-4 w-4" />隐藏原题图片</> : <><ImageIcon className="h-4 w-4" />查看原题图片{questionImages.length > 1 ? `（共 ${questionImages.length} 页）` : ''}</>}
                                 </Button>
-                                {showQuestionImage && <div className="mt-4"><img src={item.originalImageUrl} alt={t.detail.originalProblem || "Original Problem"} className="w-full rounded-lg border cursor-pointer hover:opacity-90 transition-opacity" onClick={() => setIsImageViewerOpen(true)} /><p className="text-xs text-muted-foreground mt-1 text-center">{t.detail?.clickToEnlarge || "Click to enlarge"}</p></div>}
+                                {showQuestionImage && (
+                                    <div className="mt-4 space-y-3">
+                                        {questionImages.map((src, i) => (
+                                            <div key={i}>
+                                                <img src={src} alt={`${t.detail.originalProblem || "Original Problem"} ${i + 1}`} className="w-full rounded-lg border cursor-pointer hover:opacity-90 transition-opacity" onClick={() => setIsImageViewerOpen(true)} />
+                                                {questionImages.length > 1 && <p className="text-xs text-muted-foreground mt-1 text-center">第 {i + 1} / {questionImages.length} 页</p>}
+                                            </div>
+                                        ))}
+                                        <p className="text-xs text-muted-foreground text-center">{t.detail?.clickToEnlarge || "Click to enlarge"}</p>
+                                    </div>
+                                )}
                             </div>
                         )}
 
@@ -723,7 +736,7 @@ export default function ErrorDetailPage() {
 
             {/* Image Viewer Modal */}
             {
-                isImageViewerOpen && item?.originalImageUrl && (
+                isImageViewerOpen && questionImages.length > 0 && (
                     <div
                         className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
                         onClick={() => setIsImageViewerOpen(false)}
@@ -735,12 +748,11 @@ export default function ErrorDetailPage() {
                             >
                                 {t.detail?.close || '✕ Close'}
                             </button>
-                            <img
-                                src={item.originalImageUrl}
-                                alt="Full size"
-                                className="max-w-full max-h-[90vh] object-contain rounded-lg"
-                                onClick={(e) => e.stopPropagation()}
-                            />
+                            <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+                                {questionImages.map((src, i) => (
+                                    <img key={i} src={src} alt={`Full size ${i + 1}`} className="max-w-full max-h-[90vh] object-contain rounded-lg" />
+                                ))}
+                            </div>
                             <p className="text-center text-white/70 text-sm mt-4">
                                 {t.detail?.clickOutside || 'Click outside to close'}
                             </p>

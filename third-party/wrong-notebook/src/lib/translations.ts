@@ -145,6 +145,9 @@ export const translations = {
         upload: {
             // dragDrop: "Click or drag image to upload", // Moved to app
             support: "Support JPG, PNG (Max 5MB)",
+            multiHint: "Select several pages at once (max {max})",
+            pagesSelected: "{n} page(s) selected — crop each in order, then analyze together",
+            tooManyPages: "Too many pages. Only the first {max} were added.",
             analyze: "Analyze with AI",
             // analyzing: "Analyzing...", // Moved to app
             screenshot: "Screenshot",
@@ -851,6 +854,9 @@ export const translations = {
         upload: {
             // dragDrop: "点击或拖拽上传图片", // Moved to app
             support: "支持 JPG, PNG (最大 5MB)",
+            multiHint: "可一次选多页（最多 {max} 页）",
+            pagesSelected: "已选 {n} 页，按选择顺序逐页裁剪后一起识别",
+            tooManyPages: "一次最多 {max} 页，多余的图片没有添加",
             analyze: "AI 智能解析",
             // analyzing: "解析中...", // Moved to app
             screenshot: "屏幕截图",
