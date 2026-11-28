@@ -82,6 +82,8 @@ for (const [tag, src] of [['add', F.add], ['home', F.home]]) {
         && /imageBase64s:\s*base64Images/.test(src || ''));
     ok(`B-${tag}④ 保存走 serializeOriginalImages（单页不破坏历史）`,
         /originalImageUrl:\s*serializeOriginalImages\(currentImages\)/.test(src || ''));
+    ok(`B-${tag}⑤ 文字输入路径也清成数组（没有遗留 setCurrentImage 编译红）`,
+        !/setCurrentImage\(/.test(src || '') && /setCurrentImages\(\[\]\)/.test(src || ''));
 }
 
 console.log('\nC. 服务端：所有页进同一条 user message');

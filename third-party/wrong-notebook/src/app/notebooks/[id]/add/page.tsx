@@ -329,7 +329,7 @@ export default function AddErrorPage() {
                 paperLevel: result.paperLevel || "",
             };
 
-            setCurrentImage(null);
+            setCurrentImages([]);
             setParsedData(parsed);
             setStep("review");
 

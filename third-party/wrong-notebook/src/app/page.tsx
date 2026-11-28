@@ -334,7 +334,7 @@ function HomeContent() {
             frontendLogger.info('[HomeSave]', 'Save successful');
             setStep("upload");
             setParsedData(null);
-            setCurrentImage(null);
+            setCurrentImages([]);
             alert(t.common?.messages?.saveSuccess || 'Saved successfully!');
 
             // Redirect to notebook page if subjectId is present
@@ -396,7 +396,7 @@ function HomeContent() {
                 paperLevel: result.paperLevel || "",
             };
 
-            setCurrentImage(null); // No image for text input
+            setCurrentImages([]); // No image for text input
             setParsedData(parsed);
             setStep("review");
 
