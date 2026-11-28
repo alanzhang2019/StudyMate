@@ -5,7 +5,7 @@ import { useDropzone } from "react-dropzone";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { UploadCloud, Loader2, Monitor, Images } from "lucide-react";
-import { MAX_PAGES } from "@/lib/original-images";
+import { MAX_PAGES } from "@/lib/original-images.mjs";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 // 添加 CaptureController 类型声明

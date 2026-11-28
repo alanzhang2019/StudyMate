@@ -7,7 +7,7 @@ import { calculateGrade } from "@/lib/grade-calculator";
 import { prisma } from "@/lib/prisma";
 import { badRequest, internalError, createErrorResponse, ErrorCode } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
-import { normalizeAnalyzeImages } from "@/lib/original-images";
+import { normalizeAnalyzeImages } from "@/lib/original-images.mjs";
 
 const logger = createLogger('api:analyze');
 

@@ -108,7 +108,7 @@ ok('C6 关思考兜底仍走 baseParams（多页没有绕开 WNCHECK 的提速/�
 
 console.log('\nD. 存储与展示：单页零迁移，多页全可见');
 ok('D1 首页/添加页都从 original-images 引入同一套口径',
-    countOf((F.add || '') + (F.home || ''), 'from "@/lib/original-images"') === 2);
+    countOf((F.add || '') + (F.home || ''), 'from "@/lib/original-images.mjs"') === 2);
 ok('D2 详情页用 parseOriginalImages，缩略图与大图弹层都逐页渲染',
     /parseOriginalImages\(item\?\.originalImageUrl\)/.test(F.detail || '')
     && countOf(F.detail, 'questionImages.map(') >= 2);

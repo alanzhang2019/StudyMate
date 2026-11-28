@@ -22,7 +22,7 @@ import { GeogebraDemo } from "@/components/geogebra-demo";
 import { VideoExplain } from "@/components/video-explain";
 import { TutorChat } from "@/components/tutor-chat";
 // ★ 批次 WN440：单页题仍存 data URL；多页题存 JSON 数组，展示必须同一入口解析。
-import { parseOriginalImages } from "@/lib/original-images";
+import { parseOriginalImages } from "@/lib/original-images.mjs";
 
 interface KnowledgeTag {
     id: string;

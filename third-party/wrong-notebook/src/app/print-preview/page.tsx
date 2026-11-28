@@ -9,7 +9,7 @@ import { apiClient } from "@/lib/api-client";
 import { ErrorItem, PaginatedResponse } from "@/types/api";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { PRINT_PREVIEW_PAGE_SIZE } from "@/lib/constants/pagination";
-import { parseOriginalImages } from "@/lib/original-images";
+import { parseOriginalImages } from "@/lib/original-images.mjs";
 import {
     getPrintPreviewCountLabel,
     getPrintPreviewEmptyState,
