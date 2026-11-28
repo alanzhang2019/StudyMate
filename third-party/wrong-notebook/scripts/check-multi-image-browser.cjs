@@ -45,6 +45,21 @@ function loadPuppeteer() {
     try {
         const page = await browser.newPage();
         await page.setViewport({ width: 1280, height: 900 });
+
+        // 中间件在服务端就把未登录用户弹去 /login，光在客户端伪造 session 没用。
+        // 用线上已有的测试管理员真登录一次（只建会话，不写题）；真正会花钱/落库的
+        // analyze 与 error-items 在下面拦截，判据不污染数据。
+        await page.goto(BASE + '/login', { waitUntil: 'networkidle2', timeout: 60000 });
+        const loginInputs = await page.$$('input[type="email"], input[type="password"]');
+        if (loginInputs.length < 2) throw new Error('登录页没有邮箱/密码输入框');
+        await loginInputs[0].type(process.env.WN_TEST_EMAIL || 'admin@localhost');
+        await loginInputs[1].type(process.env.WN_TEST_PASSWORD || '123456');
+        await page.evaluate(() => {
+            const btn = Array.from(document.querySelectorAll('button')).find(b => /登录|Login/.test(b.innerText || ''));
+            if (btn) btn.click();
+        });
+        await waitFor(async () => !page.url().includes('/login'), '真登录完成', 20000);
+
         await page.setRequestInterception(true);
         page.on('request', (req) => {
             const url = req.url();
@@ -52,9 +67,6 @@ function loadPuppeteer() {
             const respond = (status, body) => req.respond({
                 status, contentType: 'application/json',
                 headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body),
-            });
-            if (url.includes('/api/auth/session')) return respond(200, {
-                user: { name: 'WN440', email: 'wn440@example.com' }, expires: '2099-01-01T00:00:00.000Z',
             });
             if (url.includes('/api/notebooks/nb440')) return respond(200, { id: 'nb440', name: '数学' });
             if (url.includes('/api/notebooks')) return respond(200, [{ id: 'nb440', name: '数学' }]);

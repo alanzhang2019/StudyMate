@@ -1,33 +1,41 @@
 # 爱讲题 / hl-platform / StudyMate（红线索引）
 
-> 批次流水见同目录 `2026-*.md`。**细目先读 `MEMORY-detail.md`**（教材/学习地图、ASR、互动课件、网关、成长值彩蛋、班级海、两棵左树、AI 海报、WNPAPER 拍卷全套）——不自动注入，动那些模块前必须 Read。
-> 四线：StudyMate(`/`,master) · hl-platform(`/ai`) · wrong-notebook(`/wrong-notebook`) · videoclass(8021)。
-> 本工作区＝仓 `alanzhang2019/StudyMate`；hl 代码在 `.workbuddy/wn-b206/hl-platform`。端口：hl 3100 / sm-front 3001 / backend 3000 / 错题本 3002。
+> 细目见 `MEMORY-detail.md`；批次细节在 `2026-*.md`，本文件只留红线。四线：StudyMate(`/`,master) · hl-platform(`/ai`) · wrong-notebook(`/wrong-notebook`) · videoclass(8021)；hl 代码在 `.workbuddy/wn-b206/hl-platform`。
 
-## 🔴 部署（两条线最容易出错的地方）
-- **hl-platform**：活文件＝容器跑的根 `/app/server.js`（`server/server.js` 是死副本）；改完 `docker exec hl-platform grep -n 'ASCII锚点' /app/server.js`（中文经 ssh 管道恒返 0＝假阴性）。部署＝commit→push→服务器 `git fetch`+`reset --hard origin/main`；动代码前先 `git fetch`+`merge --ff-only`（本地常落后）；Windows `core.autocrlf false`。只改 `public/js|css` 不重启（bind mount+`assetVersion()`），改 server → `docker restart`+`ps -o etime= -p 1`。写真库 `docker exec -e DB_FILE=/data/app.db`（不带＝空壳库）；`D.run(sql,...p)` 传数组＝单值绑定 ⇒ 静默失效。
-- **wrong-notebook**：线上 `/home/ubuntu/wrong-notebook`，容器 3002→3000，`basePath=/wrong-notebook`；**代码烤进镜像** ⇒ 改页面必 `docker compose build`+`up -d`（≈2.5 分钟，成功出 `[build] exit=0`），只改文件＝线上毫无变化。非 git 部署：逐文件 `cat >` 上传（`tr -d '\r'`）。
-- ★★★ **本地副本常比线上旧**（本仓 `third-party/wrong-notebook` 就缺 `tutor-chat.tsx`/`video-explain.tsx`）⇒ 改任何文件前先 `base64 -w0` 拉线上版比对，**绝不拿本地副本盖线上**（WNPAPER 踩过：盖掉 `types.ts` 后构建报「`answerTutorQuestionStream` 不存在」）。
-- ★★★ **wrong-notebook 查/写真库：`docker exec [-i] wrong-notebook node` 不带 `-e DATABASE_URL`** —— compose 已注入 `file:/app/data/dev.db`（挂载 ./data）。手动 `-e DATABASE_URL=file:/app/prisma/dev.db` 写进镜像死库，症状＝「登录成功但 FK 违反／本子不存在」。容器内无 python3/better-sqlite3 ⇒ 用 `/app/node_modules/@prisma/client`；**没有 Notebook 模型**，一个本子＝一条 `Subject`。
-- 长 build 用远端 `setsid nohup bash /tmp/x.sh >/tmp/x.log 2>&1 </dev/null &`（本地 `&` 会被 SIGTERM 连带远端）。容器里长套件 `| tail` 会挂住 ⇒ 容器内 `nohup` 落盘分次 `cat`；`sleep 120` 被 SIGTERM（~100s 上限）。
-- 全量 `_run-tests.cjs --skip-browser` 在本沙箱非门槛（基线 ~95 失败、spawn EBUSY）；`_textbook*` 缺教材 PDF 不绿。跑全量前先停后台测试。
+## 部署与真库
+- **hl**：活文件＝容器 `/app/server.js`（`server/server.js` 是死副本）；中文经 ssh 管道 grep 会假阴性，验 ASCII 锚点。改前 `git fetch`+`merge --ff-only`；部署＝commit→push→线上 `git fetch`+`reset --hard origin/main`；改 server 必 `docker restart`+查 PID1 etime，只改 public 不重启（`assetVersion()`）。写真库必 `docker exec -e DB_FILE=/data/app.db`；`D.run(sql,...p)` 传数组是单值绑定会静默失效。真加载 `server/*` 必须容器内跑（宿主 Node v12 缺 SQLite）；`llm.completeJSON({messages,model})`。
+- **wrong-notebook**：线上代码烤进镜像，改页面必 `docker compose build`+`up -d`；本地副本常旧，改前拉线上 `base64 -w0` 比对；容器无 Notebook 模型（一个本子＝一条 Subject）。
+- 长任务远端 `setsid nohup … >/tmp/x.log 2>&1 </dev/null &` 后分次 cat；容器内长命令别管道 tail；`sleep 120` 会被杀。全量 `_run-tests.cjs --skip-browser` 非门槛，`_textbook*` 缺 PDF 不绿。
 
-## ★★★ 判据 / 反证（跨模块通用）
-- ★★★ **判据跟产品真实允许输入走，不跟实现走**（posterone1：单元一览放行单单元、`buildPosterScene` 卡 `cards.length<2`，判据把「1 张卡返空串」当契约守了两批，77 项全绿而功能坏）。同一输入问每一道校验。
-- ★★★ **断言自己会写错**：先剥注释再 grep（注释写着「改之前是 `max-w-3xl`/`Math.random()`」不剥就整批红）；禁用否定前瞻 `:\s*(?!false)`（`\s*` 回溯成 0 空格 ⇒ 恒红），改成抓值逐个比。
-- ★★★ 纯函数绿 ≠ 接线通：关键交互要**隔离库真 HTTP 端到端**，功能改造带真模型+真实输入；验收必须用线上真库**逐字**样本，不许「等价」简化题。
-- ★★★「只替换某一段」的逻辑，判据落在「实际送出去了什么」（asrpolish `vBase` 漏赋值 ⇒ 整段送去纠错、显示一模一样、两套测试全绿）。
-- ★★★「我改了、用户说没变」先分清「没生效」还是「走的是另一条路」（posterentry1：AI 海报两条轨、入口一在卡头一在 `.acts`）；长卡片会把 `.acts` 顶出视野 ⇒ 卡头要补入口。
-- ★★★ 闸门写在「代码在字符串里」的产物上时 `\b` 全线失效（JSON 里换行是 `\`+`n`、`<textarea>` 里是 `&lt;`）⇒ 一律在还原后的 `codeText` 上判。
-- ★★★ 同一容器坑会按卡片逐个复发（`.msg-att-illu{line-height:0}` 塌陷，只补掌握卡、预测卡漏 8 个月）⇒ 徽章/药丸类必须自声明 `line-height`；新增 `.art-*` 先照 `.art-mastery` 抄重置。
-- ★★★「讲解成立」只能由本轮模型可见正文判定（`teachDelivered = 正文.trim().length>=20`），不能拿「教材摘到没有」当代理（gatefix1）。
-- ★ 反证 `from` 必须恰好命中 1 次（0 次＝变异从未执行＝空转）；切片终点别用 `'}'`；松散 `indexOf` 被函数定义兜底＝假绿；基线+还原后必须全绿；`if (ONLY)` 判空数组＝真值 ⇒ 自检 `pass+fail===条数`。
-- ★ `ok(name,cond,extra)` 里 `JSON.stringify(undefined)` 返 undefined ⇒ `.slice()` 炸整套；「红在别处：[]」多半是断言自己抛了。已落库附件不随提示词更新 ⇒ 改完提示词要重新生成那张卡。
-- 「写了某条 CSS」≠「它赢」：只认真 Chromium 读 computed style / `getBoundingClientRect()` 前后差。真跑：`env -u NODE_OPTIONS -u CODEBUDDY_SAFE_DELETE_* NODE_PATH=<node ws>/node_modules <managed node22> _x.cjs`；本地查语法用 `@babel/parser`（plugins `jsx`+`typescript`）。新套件登记 `_run-tests.cjs`（真浏览器标 needsBrowser），只认 `/通过 (\d+) 项，失败 (\d+) 项/`，行尾 LF。
+## 判据/反证
+- 判据跟**产品真实允许输入**走，不跟旧实现走；改功能先全仓 grep 有无把旧行为写成契约。纯函数绿≠接线通：关键交互要隔离库真 HTTP + 真浏览器 + 真模型，验收用线上真库逐字样本。
+- 断言必自查：先剥注释再 grep；禁 `:\s*(?!false)`；`JSON.stringify(undefined)` 会让 `.slice()` 炸。反证 `from` 必须恰好命中 1 次，变异落可达路径，基线+还原后全绿；口径反转后回头重跑历史反证。
+- 版本串只锚标记本身（`-xxx(?!\d)`），**绝不锚尾部引号**；追加版本串/弹窗/同前缀路由要全仓 grep 历史判据。改管理端 js 先查根 `server.js:310` 的 `ASSET_V_FILES`（不在表内浏览器永远拿旧副本）；新文件插 `'js/paper.js']` 前。`assetV` 是短哈希不是 APP_VERSION。
+- 「我改了、用户说没变」先分清没生效还是走了另一条路；讲解是否成立只看**本轮模型可见正文**，不拿「库里有教材页」当代理。历史基线红用干净 worktree 比失败集合。同文件批量替换用一次性脚本，禁并行多 Edit。
 
-## 🔴 拍整张卷子（WNPAPER）—— 现在最容易被改坏的红线
-- **只收题、不给答案**（防抄作业）：收「老师批错的」+「空白的」；无痕迹按模型自判但标「AI 判断，可能有误」，学生可取消勾选。
-- 答案不外泄靠**结构性白名单**（`paper-rules.mjs` 逐字段重建，绝不 spread raw），提示词只是请求不是保证。
-- ★★★ **光堵答案卡不算堵住**：详情页还有三条解题器 —— 问小老师（TutorChat 监听 `wn:tutor-open`）、视频讲解、GeoGebra 演示。对 `item.paperScanId` 的题必须**整块不挂载**（藏起来也会被唤起）。
-- ★★★ **练习页是出变式题**（自带自己答案）⇒ 不能拿「练习页不给答案」当判据＝口径漂必假红；要守的是「**原题**答案不外泄」。
-- 判据 `scripts/check-paper-scan.cjs` 46 条 + 反证 10/10 + 端到端 `_e2e.cjs` 22 项（细节见 detail 文）。
+## 产品口径速查（细目查对应日期流水）
+- WNPAPER：只收题不给答案；结构性白名单逐字段重建；详情页三条解题器对 `paperScanId` 整块不挂载；判据真点击而非直调函数。
+- 额度/钱：385 `cardgen`+`cardnew` 各 50/天，`cards.create()` 不动额度，截断用 `takeUpTo()`；386 奖励只走 `bugreports.reward()`→`grantDew()`；388 按 `cards.status` 现算，两种 retired 只认 `card_fold_log.old_status`，批量迁移比 id 集合；398 算力＝次数+80万 token，重置用 `ai_quota_resets` 水位线且屏蔽 `bumpLegacy()`；399 学生只提交 pending，approve 复用 398 唯一入口+事务+审计。
+- 392 一册教材一长对话，禁止按 conversationId 累计的卡闸，`skippedConv` 恒 0；393 `latexSafeJSON()` 只在字符串字面量内双写反斜杠（幂等）。
+- 394/395 展示档与经济档分离，`AWARD_SINCE_DAY`+`day_bucket >= ?`；404 抽到 SSR 在对战继承 +800，但 `market.listCard` 锁基础档；基础档由 `cachedRarity()` 哈希现算。396 放行要 `available_at = MIN(available_at, now)`，T+1 保留，不认 Bearer；397 买卡只进 `collection().extra`，能上场但按基础档+掌握度0算。
+- 402 已被 407 反转：知识卡**只有答对**才加成长值，错答/unknown 提前 return 且不写 delta=0；首次 6/13/19、三道去重与 500 日预算不动，tip 同步真因。403 年级差≥2 拒收，空 difficulty 现场校准且只向下压；405 下一关只由 `paths.nextPoint()` 算，`finished:true`＝教材走完、`null`＝非教材，答案/evidence 不下发。
+- 423 补 403 缺口：403 年级拒收闸只在 `pool.js` 共享池取用路（历史条目年级全空⇒基本不介入）+ pet 只降分不拒收，对话收卡仍收 1+1（真库3571张一步算术、3565张近30天新增）。新增 `cards.js` 的 `trivialGradeOf`（客观规则不走模型：题干整体一步算术或知识点整体是算式⇒判2年级；教学词/单位/字母/多步⇒0不判；★先判题干不看知识点，「加法的含义+1+1等于多少」必须命中）+ `gradeGate`（用户年级-题年级≥2拒，年级空/匿名放行）；接 `generateFromText` 草稿过滤 + `acceptDrafts` 兜底两处，回包 `skippedLowGrade`，前端三处如实提示。cards 可依赖 textbooks 转换年级，pool 依赖 cards 不能反向。
+- 427 答题赛触顶如实提示（用户选①）：**两道独立的20**——开局额度查 `quiz_sessions`(economy.quizDailyRemaining) vs 发奖额度查 `pet_events.quiz_pass`(LEARN_DAY_COUNT)，打满发奖后仍能开局、答对 delta=0。pet.js `quizRewardRemaining()` 同源只读算剩余；quiz.meta 带 `rewardRunsLeft/rewardEligible/rewardDailyCap`，结算回包 `capped:summaryCard.capped` 不再硬编码 false、PK rank 逐人 capped，文案「答对仍记名次；今天奖励已领完，明天继续」；前端开局菜单显示剩余奖励局数、结算卡+排行榜如实标注。★个人赛 `soloCapped` 判 `want>0 && rw.capped`，**不能判 delta>0**（触顶后 delta=0 会漏报）。不动判卷/经济/防刷。health `quizcap427`。
+- 424 成长值日上限放宽：对话答对两条 `chat_effective` 6→200(100点)/`map_practice` 30→200(67点)，`map_enter` 仍20(防遍历)。触顶时 server 回包 capped:true、前端如实说「答对了但今天这类拿满、明天继续」，不再静默(旧版只回delta>0被前端丢)。★改分数上限判据循环按 cap/单次delta 算，版本串反证要整段删标记不能塞后缀。health `growthcap424`。
+- 406/408/411 公式走 `HL.inline()`；q=1200/sub=600/option=600，超限废题重出，回填只改 JSON 目标列、前缀逐字不动；截断判据须长度命中上限且结尾非终止标点。409/410 `diagram`/`grid` 修空框，回填只改 figure；`sanitizeGrid` 用 `Number()`+`Number.isInteger()`。
+- 412 `nearDup` 内联包含型重复判据（长度比≥0.75、短题覆盖≥0.85、短题≥40），不能抽独立函数；413/414 `rationalOpConsistent()` 守「有理±无理」自洽，保守触发、`\frac` 判定在字母检查前、答案长句放行。
+- 415 空间榜真名在 `users.name`（`users.space_id=spaces.id`，按窗口内消息最多用户取）；416 手机/邮箱用户 `username` 空、`name` 是纯数字要视为未填姓名。
+- 教材链路：正文注入真因是 `map_points` 知识点名与目录课文名错位；`mapanchor` 按 conversation_id 精确关联单元、页码现算。★★★ 418（用户「重点应落在教材/课本，不必靠关键词」）：绑定教材的对话**每轮默认注入当前学习单元正文**（conv 精确 resolve，不遍历 space 猜册），页码仅作优先覆盖；未绑定教材的普通对话不注入（守批次118 边界）。417 的点名页码补丁保留但不再是唯一入口。
+- 419 作答页表格错乱根因：`examPaperTableHTML` 的 cellHTML 返回裸 input/span **没包 `<td>`**，浏览器把非 td 内容踢出 table ⇒ 表头孤零在底部、数据散落；批改页一直有 td。静态 js 路径是 `/js/app.js`（非 `/ai/js/app.js`）。全库 27 道表格题受益。
+- 420 同小问多格表格：`a.subs[b]=value` 多 input 互相覆盖（6格剩1值）⇒ 前端按 ord 合并成「标签＝值｜…」写 subs[b]，渲染/批改按 ord 拆分，单格零回归；判卷端按 subs[b] 整串语义判不用改。出题 brief 补「reference 写全整表」。真库第16题4个空串格回填成 {b:0}。★ 追加版本串后必须回头锚旧判据只认标记不认尾引号。
+- 421 数对位置题「有图却没图」：figure 塞 grid 涂色格（filled=1）⇒ 空白格无地点标注。新增第9类 `coordgrid`（rows/cols + points[{x,y,label}]，x=列从左往右/y=行从下往上 都1起算）；`sanitizeCoordGrid` 整数+范围+≤12点；前端画行号列号+红点标注。回填 vx_28a650dc1fcd5faebd idx6 四点（图书馆2,3/学校6,2/医院3,5/体育馆7,5）。★ 版本串转义尾引号锚点（`-tag\'`）用普通 grep 抓不到，追加版本串后要用 Grep 搜 `xxx\\'` 全仓排查历史判据；本机宿主无 puppeteer，浏览器判据走托管 Node + NODE_PATH。
+- 422 防「图不对题」复发（★★★ 治本）：409/410/421 都是「发现一类没合适图→加新 kind」打地鼠；FIG_REF 只管有图、FIGURE_KINDS 只管参数合法，都管不到语义匹配。新增 `figureConsistent(q,figure)` 硬闸接 sanitizePaperItem 主题干+小问：单一强语义（数对定位/直角坐标系/涂色/条形/折线/饼/数轴）命中且 kind 在明确不兼容表⇒废题；多特征/无特征/无图一律放行（真库58道零误伤）。新增第10类 `coordplane`（xMin/xMax/yMin/yMax + points 支持负坐标）配前端 x/y 轴+原点+刻度；回填 vx_c02ba0be9afb93ac10 idx11 的 geometry rect 空框为 A(2,3)/B(-2,1)/C(1,-2)，E(3,0) 留给学生描。三层防线：prompt 引导→入库语义闸→存量体检（新类型回流 prompt）。431 `card-submit` 登录闸后先 `usage.tokenGate(ctx).exhausted` 预检，超额当场 429 TOKEN_QUOTA；`readSheet` 只对 TOKEN_QUOTA 带码冒泡（其他仍吞），两条 card 判卷路用 `setFailNote` 写真实 note，前端两处 grading=2 优先展示 `d.score.note` —— 绝不把「额度耗尽」误报成「照片没拍清」；额度闸口径未动。OCR 是否拆出聊天 token 池待用户拍板。
+- 430 第二次生成＝重考变式卷（`vx_` id，不在 map_exams），打印二维码 404 静默无码。取码/家长卷面/扫码判分/答题卡四条路必须共用 `mapexam.paperSourceOf(spaceId,paperId)`：先认原卷→按 (id,space_id) 认变式（variantRow 拼真题面、归属仍回 base.book_id）、abandoned 作废；attempt 补 variant_no/id。★只补取码不补判卷＝印出「扫了却判原卷」的假码。真库曾 45 变式卷 / 0 vx token。
+- 433 失败重交同一份：★★★ 不能把「失败不计数」写进 `ensure()` 全局卷次口径 —— 历史失败已被旧口径算进 seq（真库空间0083两次 card 失败后生成 seq7/attempt_no4），全局改会把老学生卷序回退。正解=`ensure()` 开头查该空间该点**最新一条 attempt**，若 grading=2 且 `paperSourceOf(paper_id||variant_id)` 仍有效，原样发回那份卷（带 retryOf）；后续一旦真交卷成功，守卫自然失效。配套：submit 幂等查询 + abandon prior 都排除 grading=2；`paper.startCardGrade` 的 attempt 追加 paper_id；前端失败弹窗给「重交这份/重做这份」+ 重做换新 submitToken，成功结果页「再考一次」不动。
+- 434 立体图标注 + 手机自适应：题干点名 A/B 的 cuboid/cube/cylinder/cone/frustum 必须给 `solid.points[{v,at}]`（长方体 8 角 FBL…BTL、FBL 对角=BTR；旋转体 bottomLeft/topRight…）；`figureConsistent` 收集题干大写字母，未全出现在 points 即废题；prism/pyramid/net 仍走旧 labels，别扩大到它们。前端 `solidPointMarks()` 画红点+字母，cuboid/旋转体都接；新题靠 prompt 规范、存量靠回填 `items_json`（paper_json 不含题）。手机弹窗头部换行规则**只能并进 app.css 最后一个断点块**（第一/最后 @media 位置被几十条老判据钉死），浏览器 harness 的 isMobile 必须配 meta viewport。口径变更要回头改 `_b422check`：58 题语义闸命中数从 1 变 2（坐标系空框 + 434 空长方体）。
+- 435 单元测试答案偏 A：真库 11 月新卷 A=49.6%、A+B=86%。`exampaper.generatePaper` 定稿后调用 `balancePaperChoices(items)`（**不能放进 sanitizePaperItem**，那里 answerIndex 契约被历史样本钉死）：按卷内题 id 的 FNV 种子定起点，按序轮转 A→B→C→D、非正确项确定性洗牌并同步回写 answerIndex；原卷/变式卷同一条路，判卷/剥答案链路零改。元答案（以上/都正确/A和B）与 `A.` 前缀跳过。存量 50 张原卷仅 11 张零作答零草稿，**没回填**（改已作答卷会让历史成绩/已印二维码对不上）；新卷才均衡。
+- 436 错题本拍卷口径反转 WNPAPER：先批卷再收错题。**grading（整页含判对题）结构上没有答案字段，答案只在 wrong/blank 的 items**；`decideStatus` 统一老师优先/空白必收，`buildGrade` 绝不搬 correctAnswer。★★★ 模型 grading 行常只有 status、不带老师红叉 ⇒ 必须在 `buildPaperResult()` 算 stats 前用 items 的 verdict/evidence 按 `(no,section,pageNo)` 回填 grading，否则老师批错会显示成答对。详情页对拍卷题挂 VideoExplain，但 TutorChat（监听 `wn:tutor-open`，藏也会被唤起）与 GeoGebra 仍不挂；老扫描空答案继续显示锁定说明。错题本代码烤镜像，必须推 `/home/ubuntu/wrong-notebook` 后 `docker compose build+up -d`；本地副本缺 `video-explain.tsx`，要读线上原件。
+- 437 报障悬浮钮默认位 `right:16px;top:50%;transform:translateY(-50%)`（右侧中部，不挡左下角按键）；★ 默认位靠 transform 居中，首次拖动 `fabToAbsolute()` 与恢复记忆位 `mountFab()` 都必须先量视觉矩形再清 `style.transform` 后写 left/top，否则一碰就跳半个高度。只改默认位，已拖过的位置记忆不覆盖。浏览器 harness 必须用真 http 页（`about:blank` 刷新 localStorage 假红），恢复位置量测前等 .18s 过渡。版本尾 `-fabmid437`。
+- 438 按册学手机端：窄屏书卡回退**只能加在 app.css 最后一个 `@media` 内**——封面+文字一行、两个按钮整行平分（`.as-entry-t` 清 `min-width:12em`，否则 390px 下书名剩 70px 一字一行）；`.learn-bar` 模式胶囊独占行，学科/年级各半避免下拉出屏。基准样式与 @media 数量不动。版本尾 `-bookcard438`。★ `_mapcheck`「server.js 无禁词」和 `_p25check` sc-ico 位置两项自 HEAD 起就是历史红（分别因 418 注释含「课本」、sc-ico 在首个响应式 @media 之后），回归别误判。
+- 439 后台手动设 token 上限：按账号覆盖默认 80 万/日，**长期生效，cap=0 清除回默认**；只覆盖 token 总闸，各入口次数与 token 流水不动。`usage.tokenGate` 走 `tokenCapOf`，`quota.accountsToday` 走 `usage.tokenCapsAll()`，`accountDetail` 带 `capSetting`，四处同源；`ai_quota_caps`（现值）+ `ai_quota_cap_log`（append-only）同事务写。管理端 `POST /api/admin/quota/cap`。版本尾 `-tokencap439`。★ 398/399 弹窗里「80 万 token/日总闸」是历史浏览器判据锚点，别删；`_b398check` A15 的同句锚点已放宽为 `>=2`（本批接口也回 after 明细）。
+- WN440 错题本多页上传：一次最多 6 页，逐页裁剪后**一次** `/api/analyze`；`imageBase64s` 全页 + `imageBase64` 首图，provider 把所有页放进同一条 user message（附带「同一道题不要当多题」），SDK/LongCat 两路都接，单页请求逐字不变。新增 `src/lib/original-images.mjs`（parse/serialize/normalize）为唯一口径：单页仍 data URL 字符串，多页才 JSON 数组；详情页/打印页逐页显示，举一反三取第 1 页，旧数据零迁移。版本串 `1.9.2-papergrade436-multiimg440`（**历史标记必须保留**）。★★★ 部署坑：线上 wrong-notebook 工作区有 35 个未提交改动，本地副本可能旧——尤其 `practice/generate/route.ts` 必须从线上 git HEAD 取新版再改，别整份覆盖；`@/` 导入 `.mjs` 必须写全后缀，否则 Next TS 红；浏览器判据要真登录（中间件在服务端拦），再拦截 analyze/error-items 避免落库。
