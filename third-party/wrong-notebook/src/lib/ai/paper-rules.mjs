@@ -174,6 +174,17 @@ export function buildPaperResult(raw, pageNo) {
         if (it) items.push(it);
     }
 
+    // ★★★ 模型在 grading 区常常只写 status，不带 teacherMark/modelVerdict；
+    //   决定收录的 items 才带完整依据。这里以 items 的判定回填批改区，
+    //   否则老师批了红叉的题会在「批改结果」里被显示成「答对了」。
+    const gradeKey = (g) => `${g.no}|${g.section}|${g.pageNo}`;
+    const gradeByKey = new Map(grading.map((g) => [gradeKey(g), g]));
+    for (const it of items) {
+        const g = gradeByKey.get(gradeKey(it)) ||
+            grading.find((x) => x.no === it.no && x.pageNo === it.pageNo);
+        if (g) { g.status = it.verdict; g.evidence = it.evidence; }
+    }
+
     const right = grading.filter((g) => g.status === 'right').length;
     const wrong = grading.filter((g) => g.status === 'wrong').length;
     const blank = grading.filter((g) => g.status === 'blank').length;

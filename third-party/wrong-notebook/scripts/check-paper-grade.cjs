@@ -42,6 +42,25 @@ const ANSWER_KEYS = ['correctAnswer', 'analysis', 'answerText', 'answer', 'solut
     ok('老师批错优先于模型判对',
         R.decideStatus({ studentAnswer: 'x=1', teacherMark: 'wrong', modelVerdict: 'right' }).status === 'wrong');
 
+    // ★ 真 e2e 抓到的坑：模型在 grading 行只写 status:right，不带老师红叉 ⇒
+    //   服务端重算会把老师批错的题显示成「答对了」。以 items 的判定回填。
+    const conflict = R.buildPaperResult({
+        total: 2,
+        grading: [
+            { no: '1', section: '', questionText: '3+3=', studentAnswer: '6', status: 'right' },
+            { no: '2', section: '', questionText: '3/4+1/4=', studentAnswer: '4/8', status: 'right' },
+        ],
+        items: [
+            { no: '2', section: '', questionText: '3/4+1/4=', studentAnswer: '4/8',
+                teacherMark: 'wrong', modelVerdict: 'right', correctAnswer: '1' },
+        ],
+    }, 1);
+    ok('★★ 批改区以错题判定为准：老师批错题不显示成答对',
+        conflict.grading.find((g) => g.no === '2')?.status === 'wrong' &&
+        conflict.grading.find((g) => g.no === '2')?.evidence === 'teacher' &&
+        conflict.stats.right === 1 && conflict.stats.wrong === 1,
+        { grading: conflict.grading, stats: conflict.stats });
+
     const g = R.buildGrade({ no: '2', questionText: '3+3=', studentAnswer: '6', status: 'right',
         correctAnswer: 'SECRET', analysis: 'SECRET_STEPS' }, 2);
     ok('★ 批改行结构上就没有答案字段', ANSWER_KEYS.every((k) => !(k in g)) && !JSON.stringify(g).includes('SECRET'), g);
