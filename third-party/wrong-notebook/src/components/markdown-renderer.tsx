@@ -38,17 +38,29 @@ function normalizeMath(src: string): string {
     // ① 两种「LaTeX 原生」定界符
     s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_m, c) => '$$' + c + '$$');
     s = s.replace(/\\\(([\s\S]+?)\\\)/g, (_m, c) => '$' + c + '$');
-    // ①b 裸写的环境块（`\begin{cases}…\end{cases}`）—— 必须**整体**包，
-    //    否则 ③ 会把 begin/end 各包一段，KaTeX 收到半个环境直接报错。
-    s = s.replace(/\\begin\{([a-zA-Z*]+)\}[\s\S]*?\\end\{\1\}/g, (m) => '$$' + m + '$$');
 
-    // ② 占位保护已有公式（`$$...$$` 与 `$...$` 都要护住）
+    // ② 占位保护已有公式（`$$...$$` 与 `$...$` 都要护住）。
+    //    ★★ WN495：这一步必须在环境块处理**之前**。旧实现先给 `\begin…\end`
+    //    无脑套 `$$`，而原题/变式题本来就写成 `$\left\{\begin{aligned}…
+    //    \end{aligned}\right.$`，结果变成 `$\left\{$$\begin…\end…$$$\right.$`
+    //    —— 嵌套定界符让 remark-math 解析失败，KaTeX 按红色源码原样吐给学生
+    //    （2026-12-05 截图「二元一次方程组 \left\{\begin{aligned}…」）。
     const keep: string[] = [];
     const hold = (x: string) => {
         keep.push(x);
         return '\u0000' + (keep.length - 1) + '\u0000';
     };
     s = s.replace(/\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$/g, (m) => hold(m));
+
+    // ②b 正文里剩下的裸环境块（`\begin{cases}…\end{cases}` / aligned 等）。
+    //    必须**连同**紧挨着的 `\left\{` 前缀和 `\right.` / `\right\}` 后缀
+    //    一起包成一个块级公式：只包 begin…end 的话，③ 会把落单的 \left、
+    //    \right 各包成 `$\left$` 这种半截公式，仍然是红色源码。
+    //    已带 `$` 的环境在 ② 里被占位保护，这里不会碰，KaTeX 原本就能正确渲染。
+    s = s.replace(
+      /(?:\\left\\?\{?\s*)?\\begin\{([a-zA-Z*]+)\}[\s\S]*?\\end\{\1\}(?:\s*\\right(?:\\?\}|\.|\|))?/g,
+      (m) => hold('$$' + m + '$$')
+    );
 
     // ③ 正文里剩下的裸命令：把「含反斜杠命令的那一整段数学片段」包成行内公式。
     //    ★ 不能只包命令本身：`\angle A = 60^\circ` 只包出 `$\angle$`，

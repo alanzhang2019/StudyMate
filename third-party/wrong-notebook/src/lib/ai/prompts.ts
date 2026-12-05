@@ -263,6 +263,8 @@ export const DEFAULT_SIMILAR_TEMPLATE = `你是一位资深的K12教育题目生
 
 <question_text>
 在此处填写新生成的题目文本。包含选项（如果是选择题）。
+* ★★ 公式必须让学生直接看懂：方程组写成普通文本（如「方程组：3x−y=−b，y=mx+n，求它的解」），或写成**一个完整**的行内公式 `$\\left\\{\\begin{aligned}3x-y&=-b\\\\ y&=mx+n\\end{aligned}\\right.$`；不要把它拆成带嵌套定界符的半截公式。
+* ★★ 严禁在题面里输出 `\\begin{aligned}`、`\\begin{cases}`、`\\left\\{`、`\\right.` 等 LaTeX 环境/定界命令的**裸源码**（学生看不懂，会直接显示为代码）；简单方程优先用 Unicode 符号和普通文本写清。
 </question_text>
 
 <answer_text>
