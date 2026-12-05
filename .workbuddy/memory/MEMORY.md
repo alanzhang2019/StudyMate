@@ -16,6 +16,7 @@
 - **卡/成长**：445 反转 394/395：市场按有效档（base/抽到最高/买来的取高），SR上限80；抽到SSR对战+800但 `listCard` 锁基础档；买卡只进 extra。407 只有答对加成长值；日界 UTC+8；490 防刷（`stemguard` 只管 choice 卡、同知识点同题干日限一次、相关判据改0）。
 - **年级/出题**：492 只挡明显过简送分题、不封顶难题；450 窄口径安全求值；质检只认 `ok:false`；479/480 禁同素材换题型、教材题按页码注入；`DUP_FLOOR=0.6` 不动；494 无表题下发层兜底。476 数位验算真值在 `arithguard.js`。
 - **496 答案键总闸**：hl `answerguard.js` / WN `answer-key-guard.mjs` 验纯数字等式与「正确…故不正确」；坏参考答案返回 `reference_error`，禁止 false→true，生成/落库/判卷三处接线。窄口径，不替代领域解题。
+- **497 有序数对判分**：WN `ordered-pair-guard.mjs` 在 `matchOne()` 数字集合匹配**之前**按 x/y 位置比；`P(4,2)=(4,2)` 但 `(4,2)≠(2,4)`，单边数对也拦。judge 路由在「规则全对短路」前确定性锁坐标，prompt 加第11条，AI 合并后再锁一次；`ordered_pair_locked`。热补丁 client/SSR/judge 三块并同步 host+主仓，版本串 `-orderedpair497`。
 - **错题本**：436 先批卷再收题；493 警示行清洗+4次带图失败后纯文字兜底（仍失败 `NO_FIGURE`）；494 裁剪 `panMode` 触摸穿透（真机用竖长图验）；495 `normalizeMath` 先护已有公式再包裸环境；原题只走 `w.origin`，avoid 只装已入卷变式题。
 - **教材/UI/其他**：418 绑定教材注入正文，OCR 缺席≠PDF 无目录；453 家长看板只认 `realname.js` 真名；龙珠是前端预孵化态，不进物种表；463/464 用户文案「龙珠」但底层 dew 不变；487/488 笔记自定义科目合法保留；489 手写图片只存 localStorage 不进聊天附件；485/486 家庭卡用相对路径 `family-cards/`；486 联网判意图不判关键词。
 - **短信**：凭证只写 `/home/ubuntu/hl-platform/.env`，禁入仓库/记忆；验证码账号 `hasPassword=false` 登录后引导设密码，`hl_pw_setup_done_<uid>` 幂等。
