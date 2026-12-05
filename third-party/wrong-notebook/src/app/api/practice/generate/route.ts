@@ -8,6 +8,7 @@ import { createLogger } from "@/lib/logger";
 import { parseOriginalImages } from "@/lib/original-images.mjs";
 import { cleanQuestionForGeneration, isIncompleteSimilarQuestion, stripIncompleteMarkers, needsFigureFromQuestion } from "@/lib/practice-completeness.mjs";
 import { textOnlyFallbackInstruction, isUnusableAfterTextFallback } from "@/lib/practice-figure-guard.mjs";
+import { checkAnswerKey } from "@/lib/answer-key-guard.mjs";
 import { slotKey, takeSlot, putSlot, hasSlot } from "@/lib/practice-slots";
 
 const logger = createLogger('api:practice:generate');
@@ -51,9 +52,11 @@ async function generateOne(c: GenCtx) {
             c.gradeSemester,
             { imageBase64: c.usableImage ? c.rawImage : undefined, requiresImage: c.requiresImage }
         );
-        // ★ WN448：题干点名图却没图（或仍带警示）⇒ 自动重出一次，不让残题流到学生面前。
-        if (!isIncompleteSimilarQuestion(similarQuestion)) break;
-        logger.info({ itemId: c.itemId, attempt: attempt + 1 }, 'Incomplete similar question, regenerating');
+        // ★ WN448：题干点名图却没图（或仍带警示）⇒ 重出。
+        // ★★ 496：答案键算错/前后矛盾也重出 —— 提示词只能降概率，这里才是硬闸。
+        const keyCheck = checkAnswerKey({ answer: similarQuestion?.answerText });
+        if (!isIncompleteSimilarQuestion(similarQuestion) && keyCheck.ok) break;
+        logger.info({ itemId: c.itemId, attempt: attempt + 1, answerKeyIssue: !keyCheck.ok }, 'Bad similar question, regenerating');
     }
     // ★ WN493：4 次带图重出仍不合格，绝不能把「如图却没图」的残题放行。
     //   最后改走纯文字题：题目自己把图上条件写全，学生不需要图也能做。
@@ -73,6 +76,14 @@ async function generateOne(c: GenCtx) {
             e.code = 'NO_FIGURE';
             throw e;
         }
+    }
+    // 纯文字兜底后仍不许带坏答案：宁可让学生重试，也不把错答案当标准答案。
+    const finalKeyCheck = checkAnswerKey({ answer: similarQuestion?.answerText });
+    if (!finalKeyCheck.ok) {
+        const e: any = new Error('这次生成的参考答案自相矛盾或算式不成立，已重出，请再试一次');
+        e.code = 'BAD_ANSWER_KEY';
+        e.reasons = finalKeyCheck.reasons;
+        throw e;
     }
     stripIncompleteMarkers(similarQuestion);
 
