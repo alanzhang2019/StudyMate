@@ -33,6 +33,19 @@ interface ImageCropperProps {
  *      （`width: 200%`），不是 CSS `transform: scale()`：transform 会让
  *      `getBoundingClientRect()` 返回缩放后的框，ReactCrop 若据此算坐标会差一倍。
  *
+ * ★★ 2026-12-05 用户报障：「错题本手机版拍照那里裁剪无法下滑，不好用」。
+ *   根因：ReactCrop 的裁剪框/手柄带 `touch-action:none`，初始框又是 96% 几乎盖满整图，
+ *   手机手指落在图上就一定落在框内 —— 滑动被组件吃掉用来拖框，外层滚动容器永远收不到
+ *   手势，放大到 2× 后根本没法下滑看图片下半部分。另有一个隐藏问题：1× 时图片
+ *   `maxHeight:100%` 的父层只有 `min-height`（min-h-full），百分比高度没有确定参照，
+ *   长竖图会按原尺寸撑破容器，也被迫去滚动。
+ *   修法：
+ *   ① 1× 改成 flex column + `flex-1 min-h-0` 的**确定高度**图片区，整图一次适配可视区；
+ *   ② 2× 时默认进入「移动图片」模式，给裁剪层加 `pointer-events:none`，让触摸穿透到
+ *      滚动容器；点「调整选区」才恢复拖框，两种手势不再互相抢；
+ *   ③ 加「全选」一键把框复位到 96%，免去缩小后想恢复全选时手动拉半天。
+ *   ⚠️ `pointer-events:none` 不能省：光靠 overflow-auto 在手机上无效，触摸仍被裁剪框吞掉。
+ *
  * ★★ 裁剪坐标一律由**百分比 crop** 现算，不依赖 `completedCrop`：
  *   放大后 `completedCrop` 还是上一次拖动时的**渲染像素**，直接拿去裁剪就会错位
  *   （同一块区域在 2× 下像素坐标翻倍）。百分比与渲染尺寸无关，放大/缩放都安全。
@@ -45,14 +58,31 @@ export function ImageCropper({ imageSrc, open, pageLabel, onClose, onCropComplet
     const { t } = useLanguage();
     const [crop, setCrop] = useState<Crop>();
     const [zoom, setZoom] = useState(1);
+    /** 放大后默认平移：手指滑动用来滚图片；点「调整选区」才交还给 ReactCrop 拖框。 */
+    const [panMode, setPanMode] = useState(false);
     const imgRef = useRef<HTMLImageElement>(null);
 
-    // 每次打开/换图都回到 1× —— 上一张的放大倍数留到下一张上，会让人以为图变小了
+    // 每次打开/换图都回到 1×、可裁剪态 —— 上一张的放大/平移状态留到下一张，
+    // 会让人以为图变小了、或者怎么拖都拖不动框。
     useEffect(() => {
-        if (open) setZoom(1);
+        if (open) {
+            setZoom(1);
+            setPanMode(false);
+        }
     }, [open, imageSrc]);
 
     function onImageLoad() {
+        setCrop({ unit: "%", x: 2, y: 2, width: 96, height: 96 });
+    }
+
+    /** 切缩放：放大即进平移模式，保证手机上第一下滑动就是「下滑看下面」而不是拖框。 */
+    function changeZoom(z: number) {
+        setZoom(z);
+        setPanMode(z > 1);
+    }
+
+    /** 一键恢复几乎全图的选区（缩过框后不必手动拉回四角）。 */
+    function resetCrop() {
         setCrop({ unit: "%", x: 2, y: 2, width: 96, height: 96 });
     }
 
@@ -135,7 +165,7 @@ export function ImageCropper({ imageSrc, open, pageLabel, onClose, onCropComplet
                             size="sm"
                             variant={zoom === 1 ? "default" : "outline"}
                             className="h-8 px-2 text-xs"
-                            onClick={() => setZoom(1)}
+                            onClick={() => changeZoom(1)}
                         >
                             1×
                         </Button>
@@ -144,29 +174,61 @@ export function ImageCropper({ imageSrc, open, pageLabel, onClose, onCropComplet
                             size="sm"
                             variant={zoom === 2 ? "default" : "outline"}
                             className="h-8 px-2 text-xs"
-                            onClick={() => setZoom(2)}
+                            onClick={() => changeZoom(2)}
                         >
                             2×
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 px-2 text-xs"
+                            onClick={resetCrop}
+                        >
+                            全选
                         </Button>
                     </div>
                 </DialogHeader>
 
-                {/* 图片区：吃掉 header 与底栏之外的全部高度；放大后可横向/纵向滚动 */}
-                <div className="flex-1 min-h-0 overflow-auto bg-black p-2">
+                {/*
+                 * 图片区：
+                 * - 1× 用 flex column + flex-1 min-h-0 给图片一个**确定高度**的参照，
+                 *   maxHeight:100% 才生效，整图一次放进可视区、不需要滚；
+                 * - 2× 恢复 overflow-auto，平移模式下裁剪层 pointer-events:none，
+                 *   手指滑动能穿透到这里完成「下滑」。
+                 */}
+                <div
+                    className={"flex-1 min-h-0 bg-black p-2 overflow-auto " + (zoom > 1 ? "" : "flex flex-col")}
+                    style={{ overscrollBehavior: "contain" }}
+                >
                     {zoom > 1 ? (
-                        <div style={{ width: `${zoom * 100}%` }}>{cropNode}</div>
+                        <div style={{ width: `${zoom * 100}%`, pointerEvents: panMode ? "none" : undefined }}>{cropNode}</div>
                     ) : (
-                        <div className="min-h-full w-full flex items-center justify-center">
+                        <div
+                            className="flex-1 min-h-0 w-full flex items-center justify-center"
+                            style={{ pointerEvents: panMode ? "none" : undefined }}
+                        >
                             {cropNode}
                         </div>
                     )}
                 </div>
 
                 <div className="shrink-0 border-t bg-background px-3 py-2">
-                    <div className="flex items-center gap-2">
-                        <p className="text-xs text-muted-foreground flex-1">
-                            {t.common.cropper?.hint || "💡 Drag to adjust crop area"}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs text-muted-foreground flex-1 min-w-0">
+                            {panMode
+                                ? "上下滑动查看图片；点「调整选区」继续裁剪"
+                                : (t.common.cropper?.hint || "💡 拖动框选；放大后可滑动查看图片")}
                         </p>
+                        <Button
+                            type="button"
+                            variant={panMode ? "default" : "outline"}
+                            size="sm"
+                            className="h-8 px-2 text-xs"
+                            onClick={() => setPanMode((v) => !v)}
+                        >
+                            {panMode ? "调整选区" : "移动图片"}
+                        </Button>
                         <Button type="button" variant="outline" size="sm" onClick={onClose}>
                             {t.common.cancel || "Cancel"}
                         </Button>
