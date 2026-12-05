@@ -1,42 +1,21 @@
 # 爱讲题 / hl-platform / StudyMate 红线索引
-> 详细历史：`MEMORY-detail.md`；过程与判据细节：`2026-*.md` 日志。本文件只留现行红线与最新反转。
-> 四线：StudyMate(`/`,master) · hl(`/ai`) · wrong-notebook(`/wrong-notebook`) · videoclass(8021)；hl 代码在 `.workbuddy/wn-b206/hl-platform`（独立 git）。
+> 完整历史在 `MEMORY-detail.md`（含 2026-12-05 清理前全文快照）和 `2026-*.md` 日志；**动手前按领域读 detail**，本文件只留当前红线与反转。
+> 四线：StudyMate(`/`,master) · hl(`/ai`) · wrong-notebook(`/wrong-notebook`) · videoclass(8021)；hl 工作副本 `.workbuddy/wn-b206/hl-platform`（独立 git）。
 
-## 部署与真库
-- **hl**：活文件＝容器 `/app/server.js`（`server/server.js` 死副本）；ssh 管道 grep 中文假阴性，验 ASCII。改前 fetch+ff-only；部署 commit→push→线上 fetch+reset --hard→`bash deploy/deploy-hl-platform.sh`；改 server 必 restart +查 PID1 etime，只改 public 不重启。写真库 `docker exec -e DB_FILE=/data/app.db`；`D.run/D.all(sql,...p)` 参数逐个传（传数组=单值绑定静默失效）；真加载 server/* 必须容器内跑；`llm.completeJSON({messages,model})`。线上 `cannot lock ref origin/main` 时先核对 HEAD=ORIGIN=目标，可跳过 fetch 直接 reset+deploy。
-- **push**：22 端口常被重置；`GIT_SSH_COMMAND="ssh -i C:/Users/Administrator/.ssh/id_ed25519_github -o IdentitiesOnly=yes -p 443 -o HostName=ssh.github.com -o StrictHostKeyChecking=accept-new" git push origin HEAD:main`。
-- **wrong-notebook**：代码烤进镜像，改页面必推 `/home/ubuntu/wrong-notebook` 后 `docker compose build`+`up -d`；线上有历史未提交改动，改前比 sha、只推改动文件；`@/` 导入 `.mjs` 全后缀；一个本子＝一条 Subject；改完备份 `data/dev.db` 再 build，版本串没变不能当验收。
-- 长任务远端 setsid nohup 后分次 cat；容器内长命令别管道 tail；`sleep 120` 被杀；全量 `_run-tests.cjs --skip-browser` 有大量历史基线红，非门槛。
-- **短信469/471**：凭证只写 `/home/ubuntu/hl-platform/.env`（root 600，备份 `/data/backups/env-before-sms-*`），密钥禁入仓库/记忆；`SignName` 填签名内容；假号 `+8613000000000` 探 `SendSms`（黑名单+Fee=0=参数对）；`AuthFailure.UnauthorizedOperation`=CAM 未授权，`SmsSdkAppIdVerifyFail`=查真 AppID（1401220373）。拒发按真实原因：`SMS_DAILY_LIMIT` 429/`SMS_RATE_LIMIT`/`SMS_PROVIDER_CONFIG`（原文只进日志）/`SMS_SEND_FAILED`；先看 `[短信] 腾讯云短信(...)` 再看 `[sms:tencent] ... 发送失败：`。
-- **471密码兜底**：验证码账号 `password_hash=NULL` 只能短信登录；`auth.profile()` 补 `hasPassword`；`offerPasswordSetup()` 在短信/邮箱登录 `enterApp()` 后 400ms 引导（可跳过，`hl_pw_setup_done_<uid>` 幂等），只对 `hasPassword===false` 弹；`#mask`/`.gp-layer` 显示时让路且不记 done；设置页无密码账号不渲染 `#pwOld`，pwSave 传空 oldPassword。
+## 上线与真库
+- **hl**：活文件是容器 `/app/server.js`（`server/server.js` 死副本）；commit→push→线上 fetch+reset --hard→`deploy/deploy-hl-platform.sh`；改 server 必 restart 并查 PID1 etime，只改 public 不重启。写真库 `docker exec -e DB_FILE=/data/app.db`；`D.run/D.all(sql,...p)` 参数逐个传；真加载 server/* 必须容器内跑。push 走 SSH 443（私钥 `~/.ssh/id_ed25519_github`），22 常被重置。
+- **wrong-notebook**：线上现行源码 `/home/ubuntu/wrong-notebook/src` 与主仓 `third-party/wrong-notebook` 一致；`/home/ubuntu/studymate/third-party/wrong-notebook` 是旧基线，禁用其部署。Docker build 常卡 apk ⇒ 热补丁 `.next` chunk + restart，并同步 host/主仓源码，绝不 `up -d` 旧镜像；改前比 sha、备份 `data/dev.db`；版本串不变不算验收。
 
-## 判据方法
-- 判据跟产品真实允许输入走；改功能先全仓 grep 旧契约。纯函数绿≠接线通：关键交互要隔离库真 HTTP+真浏览器+真模型，线上真库逐字验收。
-- 批量文本替换禁用 Python 默认 `read_text/write_text`（Windows LF→CRLF）：字节读写并 `.replace(b'\r\n', b'\n')` 归一；提交前 `git diff --check`。同文件批量替换一次性脚本完成，禁并行 Edit（last-writer-wins）；禁用 `git checkout-index -a -f`。
-- 断言先剥注释再 grep；禁 `:\s*(?!false)`；反证 from 恰好命中1次、变异落可达路径、基线+还原全绿；口径反转后回头重跑历史反证。版本串只锚标记本身不锚尾引号；追加标记后全仓排查历史反证。管理端 js 改前查 `server.js:310 ASSET_V_FILES`；`assetV` 不是 APP_VERSION。
-- 「改了没变化」先分清没生效还是走另一条路；讲解只看本轮模型可见正文；历史基线红用干净 worktree。
-- **联网调度器真机复现**：裸 `docker exec node` 不读 `/app/.env`→`llm.isMock()` 真、恒 `PLAN_OFF`；复现脚本开头按 server.js 极简 .env 填 env 再 require（base64→ssh→docker cp）。判口径：原句 PLAN_OFF→PLAN + 解题/翻译负例仍 PLAN_OFF；提示词唯一出处 server.js。
-- 教材目录 `no` 是序号语义，重号保护只在单元标题间生效。反判据基线方向：改回未修→BASE 用已修态副本；漏修→BASE 用未修态。
-- 已知基线红勿误判：`_b316seaat` C13、`_mapcheck` 禁词、`_p25check` sc-ico、`_encheck` N10、`_leaderboardcheck` K15、`_uicheck`、`_b189a8check` B1/B2、`_parentlinkneg` M14/M42、`_parentgradeneg` M4、`_b202`、`_paperleak*`、`_parity*` 等干净 HEAD 同样红。
-- 真浏览器判据带 `NODE_PATH=C:/Users/Administrator/.workbuddy/binaries/node/workspace/node_modules`；新判据文件字节归一 CRLF 再 add。
+## 判据纪律
+- 正证+反证都要落可达路径，先全仓 grep 旧契约；纯函数绿≠接线通，关键交互用隔离库真 HTTP/真浏览器/真模型，线上真库逐字验。
+- 同文件批量替换用一次性脚本，禁并行 Edit；Python 批量改文本用字节读写并归一 CRLF；提交前 `git diff --check`。版本串只锚标记本身不锚尾引号，追加标记后全仓排查历史反证；管理端 js 改前查 `server.js:310 ASSET_V_FILES`。
+- 已知基线红：C13/K15/N10、`_uicheck`、`_b202`、`_paperleak*`、`_parity*` 等（clean HEAD 也红）；真浏览器判据带 `NODE_PATH=C:/Users/Administrator/.workbuddy/binaries/node/workspace/node_modules`；新判据文件 CRLF 归一再 add。
 
-## 现行口径（反转优先；细目查 MEMORY-detail.md）
-- **钱/额度**：385 各50/天，`cards.create()` 不动额度；386 只走 `bugreports.reward()`→`grantDew()`；388 按 `cards.status` 现算；398 算力=次数+80万 token，重置靠 `ai_quota_resets` 水位线；399 只提交 pending；439 账号 token cap=0 回默认四处同源；445 发奖余额上限=0（单次100/学生日200/管理员日1000保留）。WNPAPER 只收题不给答案，结构性白名单重建，三条解题器对 paperScanId 不挂载。
-- **卡档**：394/395 展示/经济分离已被445反转——市场按有效档（base/抽到最高/买来的取高），SR上限80；404 抽到SSR对战+800但 `listCard` 锁基础档；397 买卡只进 extra。
-- **成长/额度**：402→407 只有答对加成长值；424 对话日上限200/67、map_enter 20；427 开局20与发奖20两道独立闸，个人赛 capped 判 `want>0&&rw.capped`；443 日界全走 `quota.dayStartCN()/dayKeyCN()`（UTC+8）。
-- **年级闸**：403 只在 pool 共享池取用路；423 `trivialGradeOf` 客观一步算术判2年级 + `gradeGate` 接草稿两处。★492 定稿（491 拆上限→492 补下限）：`quiz.js` LLM 补题只按学生年级挡**明显过简单的送分题**（低年级凑十/数手指/一步加减），**不封顶**，明确允许大学数学/编程/竞赛等难题；`textbooks.gradeNum` 只用于下限，user 提示词不二次注入年级；保留题干/换皮去重与 `NO_CONTENT`。卡池 `cards.gradeGate` 不动。
-- **出题**：406–450 废题/自洽/表格/坐标/验算/质检详见 detail；现行：450 窄口径安全求值（只认数字与 `+ - * / ^ ( )`，解析不出放行，绝不 eval）+三处接线；质检 `reviewPaperItem` 只认 `ok:false` 废题，失败 reason 回灌 `w.prevReason`，标注答案须译成「第 N 项『内容』」禁裸 `answerIndex`；451 `tbground.pickPoint` 按知识点窄检索 + 题外 `it.verify`。
-- **476 数位验算**：真值函数在零依赖 `server/arithguard.js`（`placeValueConsistent476`，exampaper 保留原实现供447判据）；`cards.generateFromText` 坏值丢弃、`exam.cardCandidate` 坏卡 null +组卷 `.filter(Boolean)`；黄焯麟 space 0068 存量已回填（503000008→500030008，只订正标准答案文本）。
-- **467/479/480 防重与教材优先**：`sceneRunLen` 连续中文≥5字进 nearDup；首轮题干喂下一波 avoid；critic 第5项收卷内已出题；479 禁「同素材换三题型」、`coreTermsOf/keywordsOf` 扩检索，**不动 `DUP_FLOOR=0.6`**（202 判据钉死病态卷留60%），老卷不回填。480：`drillBlocksOf()/drillsOf()` 按页码原顺序返回「【第 X 页·教材题】…」，整卷一次检索、`w.drill=drills[i%len]`，brief 末尾注入蓝本 + PAPER_PROMPT 硬约束，`it.verify.drillChars` 记真拿到；480b 长情境≥24字含数字也判重，`dedupeItems` 的 `kept` 存 `{t,q}` 并按纯题干 `sceneRunLen>=5` 二次判重。
-- **卷**：430 变式卷四路共用 `paperSourceOf`；433 失败重交同一份靠 ensure() 查最新 grading=2 attempt，不全局改卷次。
-- **教材**：418 绑定教材的对话每轮注入当前单元正文，页码仅优先覆盖；455 目录 OCR 首行可能是上一页残留单元名，`_ingest-textbook.cjs` 提示词限定「只抄目录二字之后的行」；`toc.no` 常是条序，审计看 toc_json，跨册续编（首单元3/4/6/8）正常；457 OCR 缺席≠PDF 没有（先渲染原版目录页）；458 扫描件无文本层必须 pdftoppm 看图；语文7+生物1本 no=0 未擅自改。
-- **错题本**：436 先批卷再收错题；440 多页一次 analyze + `original-images.mjs` 唯一口径；446 LaTeX 走 MarkdownRenderer；448 剥警示/「如图没图」重出；449 语言类开放填空语义宽判；473–475 源码 mtime 晚于镜像 build=没上线；474 `withReadableDefaults()` 给省略属性兜底；475 点名图变式重出上限2→4、`<figure>` 禁留空；**原题只走 `w.origin`，avoid 只装已入卷变式题**（481），照抄由 nearDup 兜底；482 池内换题补位；483 成长画像只留画像头/下一步/雷达/六维；484 额度看板行内改每日 token 上限。**493 警示行清洗**：历史 OCR 给解答/填空题硬塞的「⚠️ 选项未识别完整…」不许呈现——`server/textclean.js` 的 `stripOptionWarn()` 接进 `exam.wnCandidate()`（卷题取数）和 `wn.mistakeOf()`（错题推送）；真选择题缺选项仍照旧告警。两库存量已清理（wn `ErrorItem.questionText` 64 条、hl 各表 141 字段），备份 `dev.db.bak493-*`、`/data/backups/app.db.before493-*`。**WN493 配图兜底**：`src/lib/practice-figure-guard.mjs` + `route.ts` 在 4 次带图重出失败后强制改写纯文字题（禁指图措辞），兜底仍失败则 `NO_FIGURE` 抛错，绝不返回「如图无图」残题；镜像重建遇 apk 挂死时先热补丁 `.next` chunk + restart，host 源码必须同步改。★ 热补丁后还必须把改动同步回主仓 `third-party/wrong-notebook`（部署机源码≠git 源码），否则正规 deploy 静默回滚；已补 commit `def6187`。
-- **家长看板**：452 顶部姓名（hero `.child-chip` + `document.title`，两处 `esc(kid)`）；453 绝不回退空间名/用户名——`server/realname.js` 唯一判定（中文/中英混合/西文带空格算真名，纯英数/同学X/???X 不算），`childNameOf` 依次取绑定账号→本空间发消息最多→最近注册学生姓名，全过 `realname.display`，无真名显示「姓名未填」。
-- **成长引导/动画**：龙珠是前端预孵化态，绝不进 `LOOKS`/`FISH_ART`/`db.js`/`species`；`isOrbStage = look==='koi' && !orbHatched()`（不看 growth）；孵化只写 localStorage，8 节点（锦鲤→孔雀鱼→小丑鱼→鳐→金枪鱼→鲸鲨→蛟→龙）；彩蛋仅 `loadPet(true)` 真涨触发；`bindOrbTip()` 绑全局 `[data-orb-start]`，头像点击 `e.stopPropagation()`；`petEgg('switch')` 后 `markOrbHatched()` 再 `renderMeChip()`；新形态主图绝不走 `isOrbStage()`；解锁新形态自动播变身（477）、答题加分处也 `loadPet(true)`（478）。
-- **货币口径463/464**：用户可见「露珠」全改「龙珠」，`💧`→`🟠`；底层 `dew` 字段/API/表不动；初始素材必须透明底 `public/img/aiart/dragon-orb.png`（512×512 RGBA），jpg/旧 fish-orb 不再引用；批量改口径连顶层 `_*.cjs` 判据一起改。
-- **UI**：437 报障钮右侧中部；438/434 手机样式只进 app.css 最后一个 @media；444 `with-headacts` 只给有头动作弹窗；442 笔记与记忆分开、四处同步 ME_SUBS；454 手机输入区折叠 `.ct-extra`/`#ctMore`/`composer-more`，`qs-hint`/`qs-detail` 默认收起，基准 CSS 在第一个 `^@media\s*\(` 之前。
-- **家庭操作卡485/486**：成品页 `public/family-cards/`（封面+11图）；入口＝首页首屏 `.fc-band`/对话顶栏 `.fc-top`/护照完成弹窗/家长侧栏，统一 `[data-familycards]` 委托开 iframe。**别藏进默认折叠的「全部工具」（485返工原因）；静态新页在 app.js 用相对路径 `family-cards/`**：nginx sub_filter 只改 /api /js /app.css /img，绝对路径 /ai 前缀下必404。不进 KB_SUBS/ME_SUBS/ALL_SUBS；护照弹窗打开前先 `.pass-dlg-ok.click()` 关 z-index92。封面 `.cover` 在 `#deck` 外，必须自己 `margin:26px auto 0`（三处同步，打印 `@media print .page{margin:0}` 覆盖）。
-- **联网搜索486**：搜索通道默认在线（内置 Bing，`WEB_SEARCH_BUILTIN!=='off'`）；`chat.planWebSearch` 判意图不判关键词：「找教材/教辅/真题/出版物」need=true，「解题/讲公式/追问/翻译」才 PLAN_OFF；原句「帮我找出北师大版本七年级数学同步精练」曾因"数学"误判，已修。
-- **笔记487/488**：`notes.subject` 中文学科名，旧 subject='' 归「未分类」；写笔记选科+按科分组（未分类垫底）+筛选条+编辑换科；487「非法筛选词=不过滤」保留；**488 自定义科目合法保留不回落空串**。`server/notes.js` 预设只留「道法」，`SUBJECT_ALIAS={'道德与法治':'道法'}` + `normalizeSubject()` 压缩空白/截长24/别名归一/「未分类」→''；筛「未分类」必须用原始 raw，筛「道法」兼容 `IN ('道法','道德与法治')`；前端下拉末尾「＋ 自定义科目…」+`#noteSubjectCustom`，`noteSubjectOptions/Value/bindNoteSubject` 覆盖新增/编辑。不进提示词/复习/判卷、不占额度。
-- **全主观题手写板489**：复用 `board.js` + `window.HL_OPEN_HAND({key,title,onDone})`，图片 id 存 `localStorage['hl_hand_answers_v1']`，**绝不进聊天待发附件**；覆盖知识卡练习/学情测评/掌握检查（老卡 key `mst::i`）/标准卷·错题卷（`EXAMSTD.answers[id].imgs[j]`）/旧式卷；顺带修 `data-ex-input` short 未进 payload。`server/handwrite.js` 只做 **OCR 忠实转写**（复用 `mapexam.HAND_PROMPT`，只认 `att_`，失败返空串）再走原判卷函数。
-- **成长值防刷490**：`server/stemguard.js` 题干指纹（去空白/标点+前12字，**只管 choice 卡**）；`pet.minRewardedToday` 保底+1 同日同知识点/同题干只发一次，撞闸 `delta=0`+`minCapped:true` 不写账；`cards.findSameStem` + generateFromText/acceptDrafts 双指纹去重；`quiz.drawQuestions` 题干去重 + `cards.gradeGate`；`guardRateSpike` 当日先≥3局<70%后突然≥95%写 `[quizguard]` 日志（只告警不改判卷）。★ `_b364check`/`_b402`/`_b407`「同知识点换卡+1」全改0；pet 隔离沙箱（`_chatgrowthcheck`/`_b424check`/`_b443check`）要剥 `stemguard` require 并注入；`_b443check` 日界计数6→7。
+## 现行口径（反转优先；细目查 detail）
+- **钱/额度**：385 各50/天；398/399 重置只清次数+水位线，申请只 pending、审批走 `resetToday()`；445 发奖余额上限=0；WNPAPER 只收题不给答案，三条解题器对 paperScanId 不挂载。
+- **卡/成长**：445 反转 394/395：市场按有效档（base/抽到最高/买来的取高），SR上限80；抽到SSR对战+800但 `listCard` 锁基础档；买卡只进 extra。407 只有答对加成长值；日界 UTC+8；490 防刷（`stemguard` 只管 choice 卡、同知识点同题干日限一次、相关判据改0）。
+- **年级/出题**：492 只挡明显过简送分题、不封顶难题；450 窄口径安全求值；质检只认 `ok:false`；479/480 禁同素材换题型、教材题按页码注入；`DUP_FLOOR=0.6` 不动；494 无表题下发层兜底。476 数位验算真值在 `arithguard.js`。
+- **496 答案键总闸**：hl `answerguard.js` / WN `answer-key-guard.mjs` 验纯数字等式与「正确…故不正确」；坏参考答案返回 `reference_error`，禁止 false→true，生成/落库/判卷三处接线。窄口径，不替代领域解题。
+- **错题本**：436 先批卷再收题；493 警示行清洗+4次带图失败后纯文字兜底（仍失败 `NO_FIGURE`）；494 裁剪 `panMode` 触摸穿透（真机用竖长图验）；495 `normalizeMath` 先护已有公式再包裸环境；原题只走 `w.origin`，avoid 只装已入卷变式题。
+- **教材/UI/其他**：418 绑定教材注入正文，OCR 缺席≠PDF 无目录；453 家长看板只认 `realname.js` 真名；龙珠是前端预孵化态，不进物种表；463/464 用户文案「龙珠」但底层 dew 不变；487/488 笔记自定义科目合法保留；489 手写图片只存 localStorage 不进聊天附件；485/486 家庭卡用相对路径 `family-cards/`；486 联网判意图不判关键词。
+- **短信**：凭证只写 `/home/ubuntu/hl-platform/.env`，禁入仓库/记忆；验证码账号 `hasPassword=false` 登录后引导设密码，`hl_pw_setup_done_<uid>` 幂等。

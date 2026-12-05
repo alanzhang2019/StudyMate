@@ -13,6 +13,7 @@ import {
     type JudgeBlank,
 } from "@/lib/practice-judge";
 import { hasReferenceError } from "@/lib/answer-key-guard.mjs";
+import { hasOrderedPairMismatch } from "@/lib/ordered-pair-guard.mjs";
 
 const logger = createLogger('api:practice:judge');
 
@@ -63,6 +64,16 @@ export async function POST(req: Request) {
         const rule: boolean[] = blanks.map((_, i) => ruleRaw[i] === true);
 
         if (!blanks.length) return NextResponse.json({ results: [], upgraded: [] });
+        // ★★ 497：坐标顺序是确定性语义，不能交给复核模型"看意思一致"。
+        //   即使前端传来的规则结果已经误判为 true，这里也直接改回 false，且不调用模型。
+        const pairLocked = blanks.map((b) => hasOrderedPairMismatch(b.user, b.correct));
+        if (pairLocked.some(Boolean)) {
+            return NextResponse.json({
+                results: rule.map((r, i) => (pairLocked[i] ? false : r)),
+                upgraded: [],
+                ordered_pair_locked: true,
+            });
+        }
         // ★★ 496：确定性发现标准答案自身算错/矛盾时，直接停复核，禁止把坏答案升成「对」。
         //   前端仍保留规则结论；存量坏答案另行清理，避免把学生误判成掌握。
         const badReference = hasReferenceError(questionText)
@@ -79,7 +90,8 @@ export async function POST(req: Request) {
         const text = await quickAnswer(prompt, { maxTokens: 1024, timeoutMs: 30000, thinking: true });
         const ai = parseJudgeResponse(text, blanks.length);
         const referenceError = parseJudgeReferenceError(text);
-        const merged = mergeJudge(rule, ai, referenceError);
+        const merged = mergeJudge(rule, ai, referenceError)
+            .map((v, i) => (pairLocked[i] ? false : v));
         const upgraded = upgradedIndexes(rule, merged);
 
         logger.info({
