@@ -4,18 +4,96 @@ import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import { repairInlineTables } from '@/lib/markdown-utils';
 
 interface MarkdownRendererProps {
     content: string;
     className?: string;
 }
 
+/**
+ * 把公式定界符与裸命令归一成 `$...$` / `$$...$$`。
+ *
+ * ★★ 2026-10-22 用户报障：「小老师对话过程中会出现用户看不懂的公式格式」——
+ *   截图里是 `\(`、`\angle`、`\text` 这些反斜杠命令**原样印在屏上**。
+ *
+ * 根因：`remark-math` 只认 `$...$` / `$$...$$` 两种定界符，而模型几乎不写 `$`。
+ *   hl-platform 侧（`public/js/render.js` 的 `inline()`）早就是「四种定界符都认 +
+ *   裸命令兜底」，注释里写着实测依据：**158 条助手回复里 0 条用 `$`，最常用的是
+ *   `\(...\)`**。错题本这条链路没跟上，于是同一句回答在两边一边正常、一边露反斜杠。
+ *
+ * 三步，顺序不能换：
+ *   ① `\[...\]` → `$$...$$`、`\(...\)` → `$...$`（先归一到 remark-math 认的写法）
+ *   ② 已有的公式**整体占位保护**，后面只洗正文
+ *   ③ 正文里剩下的 `\cmd`（含紧跟的参数组）逐个包成行内公式 ——
+ *      宁可排版朴素，也绝不能把命令名印给学生（hl 侧 2e 红线同一条）
+ *
+ * ⚠️ 必须排在任何 `\n` / 反斜杠处理**之前**：先做别的替换会把 `\(`、`\angle`
+ *   这类序列打散，之后再也匹配不到。
+ */
+function normalizeMath(src: string): string {
+    let s = String(src || '');
+    if (s.indexOf('\\') < 0) return s;   // 没有反斜杠就没什么可归一
+
+    // ① 两种「LaTeX 原生」定界符
+    s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_m, c) => '$$' + c + '$$');
+    s = s.replace(/\\\(([\s\S]+?)\\\)/g, (_m, c) => '$' + c + '$');
+    // ①b 裸写的环境块（`\begin{cases}…\end{cases}`）—— 必须**整体**包，
+    //    否则 ③ 会把 begin/end 各包一段，KaTeX 收到半个环境直接报错。
+    s = s.replace(/\\begin\{([a-zA-Z*]+)\}[\s\S]*?\\end\{\1\}/g, (m) => '$$' + m + '$$');
+
+    // ② 占位保护已有公式（`$$...$$` 与 `$...$` 都要护住）
+    const keep: string[] = [];
+    const hold = (x: string) => {
+        keep.push(x);
+        return '\u0000' + (keep.length - 1) + '\u0000';
+    };
+    s = s.replace(/\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$/g, (m) => hold(m));
+
+    // ③ 正文里剩下的裸命令：把「含反斜杠命令的那一整段数学片段」包成行内公式。
+    //    ★ 不能只包命令本身：`\angle A = 60^\circ` 只包出 `$\angle$`，
+    //      剩下 `60^` 因为 `^` 后面没东西会让 KaTeX 报错，反而露出**红色原文**
+    //      —— 比不修还难看。所以命令后面要接着吃「数学尾巴」（字母数字、
+    //      `^ _ = + - * / < >`、以及**后面的命令**，这样 `60^\circ` 能连成一片）。
+    //    ★ 花括号里允许汉字：`\text{且}`、`\text{平方厘米}` 在这个产品里极常见，
+    //      按"遇到汉字就断"会切出 `$\text{$` 这种半个环境 ⇒ KaTeX 直接报错。
+    //    ★ 只认**全小写、≥2 个字母**：`\n` 这种字面换行（AI 回复里很常见）只有一个
+    //      字母，包成公式就变成 `$n$`，比露反斜杠更离谱。
+    const CMD = '\\\\[a-z]{2,}(?:\\{(?:[^{}]|\\{[^{}]*\\})*\\})*';
+    const MATH_RUN = new RegExp(CMD + '(?:[ \\t]*[\\^_=+\\-*/<>]?[ \\t]*(?:[A-Za-z0-9.]+|' + CMD + '))*', 'g');
+    s = s.replace(MATH_RUN, (m, off: number) => {
+      const core = m.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
+      if (!core) return m;
+      // Windows 路径（`C:\Users\zhang`）不是公式 —— 前面已经是「盘符 + 反斜杠」就原样留着
+      if (/[A-Za-z]:\\[^\s]*$/.test(s.slice(0, off + (m.length - m.replace(/^[ \t]+/, '').length)))) return m;
+      return hold('$' + core + '$');
+    });
+
+    return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => keep[Number(i)] || '');
+}
+
+/**
+ * `rehype-katex` 的选项。
+ *
+ * ★ 2026-10-22：它默认 `throwOnError: true` —— 模型写出一个 KaTeX 不认识的命令
+ *   （`\varnothing`、`\xlongequal` 之类）时，整条消息会直接抛错、白屏，
+ *   学生连前面正常的部分都看不到。改成「渲染成红色原文、其余照排」：
+ *   难看但不会丢内容。`strict: 'ignore'` 同理 —— 中文标点混在公式里、
+ *   用 `\\` 换行，这些在中文教材里很常见，KaTeX 默认会警告甚至报错。
+ */
+const KATEX_OPTS = { throwOnError: false, strict: 'ignore' as const, errorColor: '#c0392b' };
+
 export function MarkdownRenderer({ content, className = '' }: MarkdownRendererProps) {
     // Preprocess content to ensure proper paragraph breaks and LaTeX rendering
     // Convert single line breaks to double line breaks for better readability
-    const processedContent = content
+    // ★★ 2026-11-01：先把「被压成一行的表格」拆回多行，再走公式归一。
+    //   顺序不能反 —— normalizeMath 会把公式换成占位符，虽然不影响竖线，
+    //   但表格修复只插换行、更安全，放最前面代价最低。
+    const processedContent = normalizeMath(repairInlineTables(content))
         // First, convert literal \n sequences to actual newlines (fix for AI responses)
-        .replace(/\\n/g, '\n')
+        // ★ 2026-10-22：加了 `(?![a-zA-Z])` —— 原来的 `/\\n/g` 会把 `\neq`、`\notin`
+        //   这类命令的 `\n` 也当成换行符切开（`\neq` → 换行 + `eq`），公式直接碎掉。
+        .replace(/\\n(?![a-zA-Z])/g, '\n')
         // Preserve existing double line breaks with a unique marker
         .replace(/\n\n/g, '\n\n###PRESERVE_BREAK###\n\n')
         // Convert patterns that should be new paragraphs
@@ -36,7 +114,7 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
         <div className={`markdown-content overflow-x-auto min-w-0 ${className}`}>
             <ReactMarkdown
                 remarkPlugins={[remarkMath, remarkGfm]}
-                rehypePlugins={[rehypeKatex]}
+                rehypePlugins={[[rehypeKatex, KATEX_OPTS]]}
                 components={{
                     // 自定义样式
                     h1: ({ node, ...props }) => <h1 className="text-2xl font-bold mt-6 mb-4" {...props} />,

@@ -254,6 +254,7 @@ export const DEFAULT_SIMILAR_TEMPLATE = `你是一位资深的K12教育题目生
      ✓ 覆盖相同核心知识点  
      ✓ 保持解题逻辑一致性  
      ✓ 答案唯一且可验证  
+     ✓ 语言类填空必须真正可唯一判定，或列出所有可接受词
      ✓ 无知识性错误
 ### 输出规范
 你的响应输出**必须严格遵循以下自定义标签格式**。**严禁**使用 JSON 或 Markdown 代码块。**严禁**返回 \`\`\`json ... \`\`\`。
@@ -273,6 +274,7 @@ export const DEFAULT_SIMILAR_TEMPLATE = `你是一位资深的K12教育题目生
 * ★ 一道题有几个空，就按「(1) xxx；(2) yyy；(3) zzz」编号写几条，**条数必须等于空数**。
 * ★ 数值答案带上单位（如「130元」「25米」），学生只填数字或只填带单位的都算对。
 * ★ 描述性答案写**最短的可判形式**（如「3日；4日」），不要写成完整句子。
+* ★★ 语言类（英语/语文）「根据课文内容 / 每空一词」填空必须答案唯一可判：题干里要给出能唯一确定答案的原文关键句、首字母、中文提示或固定搭配；如果给不出，必须把答案写成可接受项（如「(1) flat/house/city」，用斜杠分隔），或改成选择题。严禁拿一个看起来自然的词（如 flat/big）去卡其它同样通顺、语法正确的答案（如 city/good）。
 </answer_text>
 
 <analysis>
@@ -485,7 +487,12 @@ export function generateSimilarQuestionPrompt(
         '3. 图形内容必须与**新题的条件**一致（数字、角度、标签、点字母都要对应新题，不要照抄原题的数字）。',
         '4. 只允许这些元素与属性：`svg, g, path, line, polyline, polygon, rect, circle, ellipse, text, tspan, defs, marker` 及 `d, x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, points, fill, stroke, stroke-width, stroke-dasharray, font-size, font-family, text-anchor, dominant-baseline, transform, viewBox, xmlns, id, marker-end, marker-start, opacity`。**禁止** `<script>`、`<foreignObject>`、`on*` 事件属性、`<image>`、外部 `href`。',
         '5. 线条用 `stroke`、文字用 `<text>`；不要用 emoji 代替标注。',
-        '6. 如果新题确实不需要图（例如你把它改成了纯文字题），就把这一整段留空（`<figure>` 与 `</figure>` 之间什么都不要写）。',
+        '   ★ 每个 `<rect>` 必须显式写浅色 `fill`（如 `fill="#ffffff"`），每个 `<text>` 必须显式写深色 `fill`（如 `fill="#111111"`）。SVG 默认填充是黑色，省略会画成黑块、黑字，学生看不清。',
+        // ★ WN475：线上实测模型约 1/5 会整段漏掉 figure，题面又写着「如图」⇒ 学生做不了。
+        //   必须配图的题不留退路，明确禁止留空。
+        ...(needsFigure
+          ? ['6. ★ 本题**必须配图**：`<figure>` 与 `</figure>` 之间**禁止留空**，哪怕画一张最简示意图也要画；留空会被判为残题并重新生成。']
+          : ['6. 如果新题确实不需要图（例如你把它改成了纯文字题），就把这一整段留空（`<figure>` 与 `</figure>` 之间什么都不要写）。']),
       ].join('\n')
     : '这道题不需要图（纯文字即可作答）⇒ `<figure>` 与 `</figure>` 之间**留空**，不要输出任何内容。若你判断新题确实需要一张图才能作答，也可以按 SVG 规则补一张。';
 

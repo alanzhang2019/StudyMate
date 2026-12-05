@@ -6,6 +6,8 @@ import { getAIService } from "@/lib/ai";
 import { notFound, internalError, unauthorized } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
 import { parseOriginalImages } from "@/lib/original-images.mjs";
+import { cleanQuestionForGeneration, isIncompleteSimilarQuestion, stripIncompleteMarkers, needsFigureFromQuestion } from "@/lib/practice-completeness.mjs";
+import { textOnlyFallbackInstruction, isUnusableAfterTextFallback } from "@/lib/practice-figure-guard.mjs";
 import { slotKey, takeSlot, putSlot, hasSlot } from "@/lib/practice-slots";
 
 const logger = createLogger('api:practice:generate');
@@ -34,14 +36,45 @@ interface GenCtx {
 /** 真正的一次出题。抽出来是为了让「预生成」和「现生成」走同一条路径。 */
 async function generateOne(c: GenCtx) {
     const aiService = getAIService();
-    const similarQuestion = await aiService.generateSimilarQuestion(
-        c.questionText,
-        c.tags,
-        c.language,
-        c.difficulty,
-        c.gradeSemester,
-        { imageBase64: c.usableImage ? c.rawImage : undefined, requiresImage: c.requiresImage }
-    );
+    // ★ WN448：喂模型前先剥掉「⚠️ 选项未识别完整」「（1）第 1 小问」这类 OCR 噪声，
+    //   否则模型会照抄进变式题；错题本里存的原文不动，只改这一次出题的输入。
+    const cleanText = cleanQuestionForGeneration(c.questionText);
+    let similarQuestion: any = null;
+    // ★ WN475：线上实测仍有约 1/5 的变式题整段漏掉 <figure>（题面写着「如图」，学生做不了）。
+    //   原来最多重出 2 次不够，这里提到 4 次；WN493 起仍不合格不再放行残题，走纯文字兜底或报错重试。
+    for (let attempt = 0; attempt < 4; attempt++) {
+        similarQuestion = await aiService.generateSimilarQuestion(
+            cleanText,
+            c.tags,
+            c.language,
+            c.difficulty,
+            c.gradeSemester,
+            { imageBase64: c.usableImage ? c.rawImage : undefined, requiresImage: c.requiresImage }
+        );
+        // ★ WN448：题干点名图却没图（或仍带警示）⇒ 自动重出一次，不让残题流到学生面前。
+        if (!isIncompleteSimilarQuestion(similarQuestion)) break;
+        logger.info({ itemId: c.itemId, attempt: attempt + 1 }, 'Incomplete similar question, regenerating');
+    }
+    // ★ WN493：4 次带图重出仍不合格，绝不能把「如图却没图」的残题放行。
+    //   最后改走纯文字题：题目自己把图上条件写全，学生不需要图也能做。
+    //   连纯文字改写都失败 ⇒ 直接报错让前端重试，不再把残题交给学生。
+    if (isIncompleteSimilarQuestion(similarQuestion)) {
+        logger.info({ itemId: c.itemId }, 'Figure generation failed, falling back to text-only question');
+        similarQuestion = await aiService.generateSimilarQuestion(
+            cleanText + '\n\n' + textOnlyFallbackInstruction(),
+            c.tags,
+            c.language,
+            c.difficulty,
+            c.gradeSemester,
+            { imageBase64: undefined, requiresImage: false }
+        );
+        if (isUnusableAfterTextFallback(similarQuestion)) {
+            const e: any = new Error('这次没能生成可用配图，也没能改写成不依赖图形的纯文字题，请重试');
+            e.code = 'NO_FIGURE';
+            throw e;
+        }
+    }
+    stripIncompleteMarkers(similarQuestion);
 
     similarQuestion.subject = VALID_SUBJECTS.includes(c.subjectName as any)
         ? c.subjectName as typeof VALID_SUBJECTS[number]
@@ -96,18 +129,15 @@ export async function POST(req: Request) {
                 tooLarge: rawImage.length > MAX_IMAGE_BASE64_CHARS
             }, 'Original image skipped for similar question');
         }
-        // ★ 是否"必须配图"的判据：优先用分析阶段写进库的 mistakeStatus 同族标记 ——
-        //   但 ErrorItem 表里并没有独立的 requiresImage 列（analyze 阶段那个字段没落库），
-        //   所以只能退一步：**有清晰原图 + 题面像图形题**时要求配图。
-        //   ★ 只按"有没有图"就强制配图是错的：大量错题是拍照拍进来的纯文字题
-        //     （计算题、英语题），逼模型给它们画图只会画出无关插图。
-        //   这里用启发式：数学/物理/化学/生物 且题面出现图形类关键词时才要求。
+        // ★ 是否"必须配图"的判据：只看题面语义，**不再被有没有原图绑架**（WN448）。
+        //   老口径 `usableImage && looksLikeFigure` 的漏洞：错题本身没存原图（大量文字录入题
+        //   就是这样），题面又写着「如图是正方体展开图」⇒ requiresImage=false ⇒ 提示词明令
+        //   「不要画图」⇒ 变式题只有文字、学生做不了。现在只要题面点名图就让模型按描述
+        //   自己画一张内联 SVG 补全；仍按学科收窄，纯文字的英语/语文题不会被硬塞插图。
         const subjectNameForFigure = errorItemWithSubject.subject?.name || "";
         const figureSubjects = new Set(["数学", "物理", "化学", "生物"]);
-        const figureKeywords = /(图|图形|如图|下图|上图|曲线|坐标系|函数图像|三角形|四边形|圆|角|长度|面积|体积|阴影|电路|装置|表格|统计)/;
-        const looksLikeFigure = figureSubjects.has(subjectNameForFigure)
-            && figureKeywords.test(errorItemWithSubject.questionText || "");
-        const requiresImage = usableImage && looksLikeFigure;
+        const requiresImage = figureSubjects.has(subjectNameForFigure)
+            && needsFigureFromQuestion(errorItemWithSubject.questionText || "");
 
         const lang: 'zh' | 'en' = language === 'en' ? 'en' : 'zh';
         const diff: 'easy' | 'medium' | 'hard' | 'harder' =

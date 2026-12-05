@@ -638,9 +638,17 @@ function PracticeContent() {
                                     <div className="mb-4 space-y-1 text-sm">
                                         {answerParts.map((p, i) => (blankResult[i] ? null : (
                                             <div key={i} className="text-red-700">
-                                                {language === "en"
-                                                    ? `${blankLabel(i + 1)}: you wrote "${(blankAnswers[i] || "").trim() || "(empty)"}", the answer is "${p}"`
-                                                    : `${blankLabel(i + 1)}：你填的是「${(blankAnswers[i] || "").trim() || "（空）"}」，应为「${p}」`}
+                                                {/* ★ WN446：正确答案 p 可能含 LaTeX（如 $\frac{\sqrt{3}}{2}$）。
+                                                    旧版整条当纯文本塞进模板串 ⇒ 学生看到乱码源码。
+                                                    改走 MarkdownRenderer（remark-math + rehype-katex，
+                                                    与参考答案/解析同一条路），公式正确渲染；[&>p]:mb-0
+                                                    去掉段落间距，保持一行一条反馈的版式。 */}
+                                                <MarkdownRenderer
+                                                    content={language === "en"
+                                                        ? `${blankLabel(i + 1)}: you wrote "${(blankAnswers[i] || "").trim() || "(empty)"}", the answer is "${p}"`
+                                                        : `${blankLabel(i + 1)}：你填的是「${(blankAnswers[i] || "").trim() || "（空）"}」，应为「${p}」`}
+                                                    className="[&>p]:mb-0 [&>p]:inline"
+                                                />
                                             </div>
                                         )))}
                                     </div>
