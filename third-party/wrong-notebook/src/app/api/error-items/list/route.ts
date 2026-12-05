@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth";
 import { unauthorized, internalError } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/constants/pagination";
+import { buildPaperDirectory, UNGROUPED_PAPER_KEY } from "@/lib/paper-directory.mjs";
 
 const logger = createLogger('api:error-items:list');
 
@@ -133,6 +134,16 @@ export async function GET(req: Request) {
             whereClause.paperLevel = paperLevel;
         }
 
+        // ★ 批次498：学科下的卷子目录筛选。__ungrouped__ = 非拍卷的单题录入。
+        const paperScanId = searchParams.get("paperScanId");
+        if (paperScanId && paperScanId !== "all") {
+            if (paperScanId === UNGROUPED_PAPER_KEY) {
+                whereClause.paperScanId = null;
+            } else {
+                whereClause.paperScanId = paperScanId;
+            }
+        }
+
         // 将所有 AND 条件合并到 whereClause
         if (andConditions.length > 0) {
             whereClause.AND = andConditions;
@@ -157,12 +168,39 @@ export async function GET(req: Request) {
 
         const totalPages = Math.ceil(total / pageSize);
 
+        // ★ 批次498：目录不受搜索/掌握度等临时筛选影响，只按本学科的全部错题统计。
+        //   这样学生点任意一张卷子，看到的都是这张卷子完整的错题集合。
+        const directoryWhere: Prisma.ErrorItemWhereInput = { userId: user.id };
+        if (subjectId) directoryWhere.subjectId = subjectId;
+        const directoryRows = await prisma.errorItem.findMany({
+            where: directoryWhere,
+            select: { paperScanId: true },
+        });
+        const scanIds = Array.from(new Set(
+            directoryRows.map((row) => row.paperScanId).filter((id): id is string => !!id)
+        ));
+        const scans = scanIds.length
+            ? await prisma.paperScan.findMany({
+                where: { id: { in: scanIds }, userId: user.id },
+                select: { id: true, title: true, createdAt: true },
+                orderBy: { createdAt: "desc" },
+            })
+            : [];
+        const scanCounts: Record<string, number> = {};
+        for (const row of directoryRows) {
+            if (row.paperScanId) scanCounts[row.paperScanId] = (scanCounts[row.paperScanId] || 0) + 1;
+        }
+        const ungroupedCount = directoryRows.filter((row) => !row.paperScanId).length;
+        const paperGroups = buildPaperDirectory(scans, scanCounts, ungroupedCount);
+
         return NextResponse.json({
             items: errorItems,
             total,
             page,
             pageSize,
             totalPages,
+            paperGroups,
+            ungroupedCount,
         });
     } catch (error) {
         logger.error({ error }, 'Error fetching items');

@@ -20,7 +20,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { KnowledgeFilter } from "@/components/knowledge-filter";
-import { ErrorItem, PaginatedResponse } from "@/types/api";
+import { ErrorItem, PaginatedResponse, PaperGroup } from "@/types/api";
 import { apiClient } from "@/lib/api-client";
 import { cleanMarkdown } from "@/lib/markdown-utils";
 import { Pagination } from "@/components/ui/pagination";
@@ -47,6 +47,10 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
     const [gradeFilter, setGradeFilter] = useState("");
     const [chapterFilter, setChapterFilter] = useState("");
     const [paperLevelFilter, setPaperLevelFilter] = useState<"all" | "a" | "b" | "other">("all");
+    // ★ 批次498：学科下的卷子目录。key 是 paperScanId，__ungrouped__ 表示单题录入。
+    const [paperGroups, setPaperGroups] = useState<PaperGroup[]>([]);
+    const [ungroupedCount, setUngroupedCount] = useState(0);
+    const [paperFilter, setPaperFilter] = useState("all");
     const [selectedTag, setSelectedTag] = useState<string | null>(null);
     const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
     // 分页状态
@@ -60,6 +64,12 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
     const [isDeleting, setIsDeleting] = useState(false);
     const { t, language } = useLanguage();
     const router = useRouter();
+
+    // 从「我的错题本」页点某张卷子的目录进来时，直接定位到那张卷子。
+    useEffect(() => {
+        const fromUrl = new URLSearchParams(window.location.search).get("paper");
+        if (fromUrl) setPaperFilter(fromUrl);
+    }, []);
 
     const handleExportPrint = () => {
         const params = new URLSearchParams();
@@ -77,6 +87,7 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
         if (gradeFilter) params.append("gradeSemester", gradeFilter);
         if (chapterFilter) params.append("chapter", chapterFilter); // 章节筛选
         if (paperLevelFilter !== "all") params.append("paperLevel", paperLevelFilter);
+        if (paperFilter !== "all") params.append("paperScanId", paperFilter);
 
         router.push(`/print-preview?${params.toString()}`);
     };
@@ -193,7 +204,7 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
 
         // 正常请求数据
         fetchItems();
-    }, [page, search, masteryFilter, timeFilter, selectedTag, subjectId, gradeFilter, chapterFilter, paperLevelFilter]);
+    }, [page, search, masteryFilter, timeFilter, selectedTag, subjectId, gradeFilter, chapterFilter, paperLevelFilter, paperFilter]);
 
     const fetchItems = async () => {
         setLoading(true);
@@ -213,6 +224,7 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
             if (gradeFilter) params.append("gradeSemester", gradeFilter);
             if (chapterFilter) params.append("chapter", chapterFilter); // 章节筛选
             if (paperLevelFilter !== "all") params.append("paperLevel", paperLevelFilter);
+            if (paperFilter !== "all") params.append("paperScanId", paperFilter);
             // 分页参数
             params.append("page", page.toString());
             params.append("pageSize", pageSize.toString());
@@ -221,6 +233,8 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
             setItems(response.items);
             setTotal(response.total);
             setTotalPages(response.totalPages);
+            setPaperGroups(response.paperGroups || []);
+            setUngroupedCount(response.ungroupedCount || 0);
         } catch (error) {
             console.error(error);
         } finally {
@@ -340,6 +354,39 @@ export function ErrorList({ subjectId, subjectName }: ErrorListProps = {}) {
                     </Badge>
                 </div>
             )}
+
+            {/* ★ 批次498：学科下的卷子目录。点一张卷子只显示这张卷子的错题。 */}
+            <div className="space-y-2">
+                <div className="text-sm font-medium text-muted-foreground">
+                    {t.notebook?.paperDirectory || "卷子目录"}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        variant={paperFilter === "all" ? "secondary" : "outline"}
+                        size="sm"
+                        onClick={() => { setPaperFilter("all"); setPage(1); }}
+                    >
+                        {t.filter.all || "All"}
+                    </Button>
+                    <Button
+                        variant={paperFilter === "__ungrouped__" ? "secondary" : "outline"}
+                        size="sm"
+                        onClick={() => { setPaperFilter("__ungrouped__"); setPage(1); }}
+                    >
+                        {t.notebook?.ungrouped || "单题录入"} {ungroupedCount}
+                    </Button>
+                    {paperGroups.filter((g) => g.key !== "__ungrouped__").map((g) => (
+                        <Button
+                            key={g.key}
+                            variant={paperFilter === g.key ? "secondary" : "outline"}
+                            size="sm"
+                            onClick={() => { setPaperFilter(g.key); setPage(1); }}
+                        >
+                            {g.title} {g.count}
+                        </Button>
+                    ))}
+                </div>
+            </div>
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {filteredItems.map((item) => {

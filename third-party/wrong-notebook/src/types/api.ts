@@ -7,6 +7,17 @@ export interface PaginatedResponse<T> {
     page: number;
     pageSize: number;
     totalPages: number;
+    /** ★ 批次498：学科下的卷子目录（拍卷错题按卷子标题归集）。 */
+    paperGroups?: PaperGroup[];
+    ungroupedCount?: number;
+}
+
+/** ★ 批次498：一张卷子一个目录；key 为 paperScanId，__ungrouped__ 表示单题录入。 */
+export interface PaperGroup {
+    key: string;
+    id: string;
+    title: string;
+    count: number;
 }
 
 export interface Tag {
@@ -43,6 +54,8 @@ export interface Notebook {
     _count?: {
         errorItems: number;
     };
+    /** ★ 批次498：该学科下按卷子标题归集的目录。 */
+    paperGroups?: PaperGroup[];
 }
 
 export interface ErrorItem {
@@ -68,6 +81,10 @@ export interface ErrorItem {
     masteryLevel: number;
     gradeSemester?: string | null;
     paperLevel?: string | null;
+    /** ★ 批次498：拍卷来源标记，目录按它归集。 */
+    paperScanId?: string | null;
+    paperPageNo?: number | null;
+    paperScanTitle?: string | null;
 
     createdAt: string;
     updatedAt: string;

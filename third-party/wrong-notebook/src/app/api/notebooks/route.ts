@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { getServerSession } from "next-auth";
 import { unauthorized, badRequest, conflict, internalError } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
+import { buildPaperDirectory } from "@/lib/paper-directory.mjs";
 
 const logger = createLogger('api:notebooks');
 
@@ -73,7 +74,41 @@ export async function GET() {
             });
         }
 
-        return NextResponse.json(notebooks);
+        // ★ 批次498：每个学科下面挂一层卷子目录，拍卷错题按卷子标题归集。
+        //   目录只读本子自己的错题，不跨学科串；没有拍卷题的本子依旧只有学科卡片。
+        const scans = await prisma.paperScan.findMany({
+            where: { userId: user.id, subjectId: { not: null } },
+            select: { id: true, title: true, subjectId: true, createdAt: true },
+            orderBy: { createdAt: "desc" },
+        });
+        const scanCountRows = await prisma.errorItem.groupBy({
+            by: ["paperScanId"],
+            where: { userId: user.id, paperScanId: { not: null } },
+            _count: { _all: true },
+        });
+        const ungroupedRows = await prisma.errorItem.groupBy({
+            by: ["subjectId"],
+            where: { userId: user.id, paperScanId: null },
+            _count: { _all: true },
+        });
+        const scanCounts: Record<string, number> = {};
+        for (const row of scanCountRows) {
+            if (row.paperScanId) scanCounts[row.paperScanId] = row._count._all;
+        }
+        const ungroupedBySubject: Record<string, number> = {};
+        for (const row of ungroupedRows) {
+            if (row.subjectId) ungroupedBySubject[row.subjectId] = row._count._all;
+        }
+        const withDirectories = notebooks.map((nb) => ({
+            ...nb,
+            paperGroups: buildPaperDirectory(
+                scans.filter((s) => s.subjectId === nb.id),
+                scanCounts,
+                ungroupedBySubject[nb.id] || 0
+            ),
+        }));
+
+        return NextResponse.json(withDirectories);
     } catch (error) {
         logger.error({ error }, 'Error fetching notebooks');
         return internalError("Failed to fetch notebooks");

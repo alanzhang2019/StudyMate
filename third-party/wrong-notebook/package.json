@@ -1,6 +1,6 @@
 {
   "name": "wrong-notebook",
-  "version": "1.9.2-papergrade436-multiimg440-wnfig493-cropscroll494-mathrender495-answerkeyguard496-orderedpair497",
+  "version": "1.9.2-papergrade436-multiimg440-wnfig493-cropscroll494-mathrender495-answerkeyguard496-orderedpair497-paperdir498",
   "private": true,
   "scripts": {
     "dev": "next dev -H 0.0.0.0",

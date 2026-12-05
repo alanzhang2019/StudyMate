@@ -150,18 +150,49 @@ export default function NotebooksPage() {
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {notebooks.map((notebook) => (
-                            <NotebookCard
-                                key={notebook.id}
-                                id={notebook.id}
-                                name={notebook.name}
-                                errorCount={notebook._count?.errorItems || 0}
-                                onClick={() => handleNotebookClick(notebook.id)}
-                                onRename={() => setRenameTarget(notebook)}
-                                onDelete={() => handleDelete(notebook.id, notebook._count?.errorItems || 0, notebook.name)}
-                                itemLabel={t.notebooks?.items || "items"}
-                            />
-                        ))}
+                        {notebooks.map((notebook) => {
+                            const folders = (notebook.paperGroups || []).filter((g) => g.key !== "__ungrouped__");
+                            return (
+                                <div key={notebook.id} className="space-y-2">
+                                    <NotebookCard
+                                        id={notebook.id}
+                                        name={notebook.name}
+                                        errorCount={notebook._count?.errorItems || 0}
+                                        onClick={() => handleNotebookClick(notebook.id)}
+                                        onRename={() => setRenameTarget(notebook)}
+                                        onDelete={() => handleDelete(notebook.id, notebook._count?.errorItems || 0, notebook.name)}
+                                        itemLabel={t.notebooks?.items || "items"}
+                                    />
+                                    {/* ★ 批次498：学科下的二级目录 —— 一张卷子一个入口，同卷错题归集在一起。 */}
+                                    {folders.length > 0 && (
+                                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2 space-y-1">
+                                            <div className="text-xs text-muted-foreground">
+                                                {t.notebooks?.paperFolders || "卷子目录"}
+                                            </div>
+                                            {folders.slice(0, 3).map((g) => (
+                                                <Link
+                                                    key={g.key}
+                                                    href={`/notebooks/${notebook.id}?paper=${encodeURIComponent(g.key)}`}
+                                                    className="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-primary/10 transition-colors"
+                                                >
+                                                    <FileStack className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                                    <span className="min-w-0 flex-1 truncate">{g.title}</span>
+                                                    <span className="shrink-0 text-xs text-muted-foreground">{g.count}</span>
+                                                </Link>
+                                            ))}
+                                            {folders.length > 3 && (
+                                                <Link
+                                                    href={`/notebooks/${notebook.id}`}
+                                                    className="block px-1 py-0.5 text-xs text-primary hover:underline"
+                                                >
+                                                    {(t.notebooks?.morePapers || "还有 {count} 张卷子").replace("{count}", String(folders.length - 3))}
+                                                </Link>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
 
