@@ -91,6 +91,31 @@ export function resultNumbers(correct: string): number[] {
 }
 
 /**
+ * 批次510：英文「斜杠可选答案」的确定性等价。
+ * ★ 用户报障：标准答案 `In a house / In a small town`，学生写
+ *   `live in a house in a small town`；标准答案 `In a flat / In a city.`，
+ *   学生写 `Amy lives in a flat in a city.` —— 语义完全对，旧规则判错，
+ *   模型复核也没兜住。这里在规则层直接认这类英文地点短语。
+ * ★ 只认「带英文字母、用 / 或 or 列出候选、候选不含数字」的窄口径，
+ *   避开 1/2 这类分数、日期、URL；候选太短（如 `in a`）不认，防止
+ *   `inacity` 误命中 `in a`。只往「判对」方向放宽。
+ */
+function matchEnglishAlternative(userInput: string, correct: string): boolean {
+    const raw = String(correct == null ? '' : correct);
+    if (!/[A-Za-z]{2}/.test(raw)) return false;
+    if (!/[／/]/.test(raw) && !/\bor\b/i.test(raw) && !/或者/.test(raw)) return false;
+    const parts = raw.split(/\s*(?:[／/]|\bor\b|或者)\s*/i).map(p => p.trim()).filter(Boolean);
+    if (parts.length < 2) return false;
+    const u = normalizeAnswer(userInput);
+    if (!u || !/[a-z]{2}/.test(u)) return false;
+    return parts.some(p => {
+        if (!/[A-Za-z]{2}/.test(p) || /\d/.test(p)) return false;
+        const alt = normalizeAnswer(p);
+        return alt.length >= 5 && (u === alt || u.includes(alt));
+    });
+}
+
+/**
  * 单个空比对。宽进：数值等价、单位可省、算式只填结果、包含关系都算对。
  * ★ 保留旧实现的两条宽容规则（选择题只填字母 / 答案里含学生输入），
  *   因为它们在单空题上是有效的，去掉会让原本判对的变成判错。
@@ -100,6 +125,10 @@ export function matchOne(userInput: string, correct: string): boolean {
     const c = normalizeAnswer(correct);
     if (!u) return false;
     if (u === c) return true;
+
+    // ★★ 批次510：英文斜杠可选答案 + 完整句作答，先按确定性短语包含判对。
+    //   放在坐标闸之前：本函数只吃「纯英文字母候选」，不会碰数字坐标/分数。
+    if (matchEnglishAlternative(userInput, correct)) return true;
 
     // ★★ 批次497：有序数对/点坐标必须先按位置比。
     //   P(4,2) 与 (2,4) 的数字集合相同，但坐标顺序不同，绝不能走下面的数字宽松匹配。
