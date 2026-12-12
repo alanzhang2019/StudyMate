@@ -48,6 +48,7 @@ const F = {
     provider: read('src/lib/ai/openai-provider.ts'),
     cropper: read('src/components/image-cropper.tsx'),
     feedback: read('src/components/ui/progress-feedback.tsx'),
+    css: read('src/app/globals.css'),
     addPage: read('src/app/notebooks/[id]/add/page.tsx'),
     homePage: read('src/app/page.tsx'),
     imageUtils: read('src/lib/image-utils.ts'),
@@ -133,6 +134,19 @@ ok('中文文案里有"请先别关页面"这类安抚', has(F.translations, '�
 console.log('\nF. 上传前压缩');
 ok('compressImage 默认 maxWidth 收到 1600（1920 → 1600 省约三成视觉 token）',
     /maxWidth[^\n]*=\s*1600|maxWidth:\s*1600/.test(F.imageUtils), num(F.imageUtils, /maxWidth[^\n]*?1600/) ? '' : 'not found');
+
+// ─────────────────────────────────── G. 内嵌 iframe 里进度条不挡滚动 ───────────────────────────────────
+console.log('\nG. 内嵌错题本的进度提示手势穿透（批次522）');
+ok('进度组件识别 iframe 内嵌', /window\.self\s*!==\s*window\.top/.test(F.feedback || ''));
+ok('内嵌时打 wn-progress-overlay 标记', has(F.feedback, 'wn-progress-overlay'));
+ok('内嵌时加 pointer-events-none（手势穿透）', has(F.feedback, 'pointer-events-none'));
+ok('标记样式把 fixed 全屏遮罩改成 sticky 顶部条',
+    /\.wn-progress-overlay\s*\{[^}]*position:\s*sticky/.test(F.css || ''));
+ok('标记样式恢复 inset:auto 且去掉 backdrop 模糊',
+    /\.wn-progress-overlay\s*\{[^}]*inset:\s*auto/.test(F.css || '') &&
+    /\.wn-progress-overlay\s*\{[^}]*backdrop-filter:\s*none/.test(F.css || ''));
+ok('标记样式 pointer-events:none',
+    /\.wn-progress-overlay\s*\{[^}]*pointer-events:\s*none/.test(F.css || ''));
 
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 process.exit(fail === 0 ? 0 : 1);

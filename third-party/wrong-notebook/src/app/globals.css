@@ -165,3 +165,34 @@
     background-color: #f5f5f5 !important;
   }
 }
+
+
+/* ★ 批次522：hl-platform 内嵌错题本 iframe 时，拍照分析提示不许挡住手机滚动。
+   独立访问错题本时不带这个 class，仍是原来的全屏遮罩；只在这里窄口径反转。 */
+.wn-progress-overlay {
+  position: sticky !important;
+  inset: auto !important;
+  display: block !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  pointer-events: none !important;
+  z-index: 50 !important;
+}
+.wn-progress-overlay > div {
+  margin: 8px auto 0 !important;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .12) !important;
+  background: var(--card) !important;
+}
+.wn-progress-overlay .space-y-4 > * + * { margin-top: 4px !important; }
+.wn-progress-overlay .h-12 { width: 18px !important; height: 18px !important; }
+.wn-progress-overlay h3 { font-size: .9rem !important; }
+.wn-progress-overlay .h-2 { height: 4px !important; }
+.wn-progress-overlay .text-sm { font-size: .75rem !important; }
+.wn-progress-overlay .text-xs { font-size: .7rem !important; }

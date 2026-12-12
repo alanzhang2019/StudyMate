@@ -29,12 +29,17 @@ export function ProgressFeedback({ status, progress, message, elapsedSec, classN
         setIsMounted(true);
     }, []);
 
+    // ★ 批次522：嵌在 hl-platform 的 iframe 里时，全屏 fixed 遮罩会吃掉手机滑动手势；
+    //   打标记让 CSS 把它降成顶部轻量条，手势穿透，页面照常上下滑。
+    const embedded = typeof window !== 'undefined' && window.self !== window.top;
+
     // 只有在客户端挂载完成且 status 不为 idle 时才渲染
     if (!isMounted || status === 'idle') return null;
 
     return (
         <div className={cn(
             "fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm",
+            embedded ? "wn-progress-overlay pointer-events-none" : "",
             className
         )}>
             <div className="w-full max-w-md p-6 space-y-6 bg-card rounded-lg border shadow-lg mx-4">
