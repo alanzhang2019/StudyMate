@@ -587,7 +587,11 @@ export default function TextbooksPage() {
                       <span className="text-xs text-slate-400">{formatSize(p.sizeBytes)}</span>
                     </div>
                     <h2 className="mt-3 text-base font-semibold leading-snug">{p.title}</h2>
-                    <p className="mt-1 text-xs text-slate-400">{VARIANT_LABEL[p.variant]}</p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      {p.variant.startsWith('recall')
+                        ? '考生回忆整理 · 以官方为准'
+                        : VARIANT_LABEL[p.variant]}
+                    </p>
                     <div className="mt-4 flex gap-2 pt-1">
                       <a
                         href={`/api/exam-papers/${p.subject}/${p.fileName}`}
